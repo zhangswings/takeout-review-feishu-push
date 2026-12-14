@@ -3,10 +3,10 @@
 const PROD_TEST_WEBHOOK = '';
 const PROD_TEST_SECRET = '';
 
-function mkDefaultRule(name, province, mode = 'detail', sendIfEmpty = false) {
+function mkDefaultRule(name, province, mode = 'detail', sendIfEmpty = false, enabled = false) {
   return {
     name,
-    enabled: true,
+    enabled,
     mode,
     province,
     maxScore: 3,
@@ -19,7 +19,7 @@ function mkDefaultRule(name, province, mode = 'detail', sendIfEmpty = false) {
 }
 
 const DEFAULT_NATIONAL_RULES = [
-  mkDefaultRule('北京分公司', '北京'),
+  mkDefaultRule('北京分公司', '北京', 'detail', false, true),
   mkDefaultRule('山东分公司', '山东'),
   mkDefaultRule('天津分公司', '天津'),
   mkDefaultRule('河北分公司', '河北'),
@@ -27,7 +27,7 @@ const DEFAULT_NATIONAL_RULES = [
   mkDefaultRule('河南分公司', '河南'),
   mkDefaultRule('山西分公司', '山西'),
   mkDefaultRule('陕西分公司', '陕西'),
-  mkDefaultRule('上海分公司', '上海'),
+  mkDefaultRule('上海分公司', '上海', 'detail', false, true),
   mkDefaultRule('江苏分公司', '江苏'),
   mkDefaultRule('浙江分公司', '浙江'),
   mkDefaultRule('广东+福建分公司', '广东,福建'),
@@ -35,13 +35,20 @@ const DEFAULT_NATIONAL_RULES = [
     '其他省区合并群（18省区）',
     '新疆,安徽,江西,内蒙古,湖南,甘肃,辽宁,四川,宁夏,广西,西藏,云南,吉林,重庆,贵州,海南,黑龙江,青海'
   ),
-  mkDefaultRule('全国外卖差评汇总群', '', 'summary', true),
+  mkDefaultRule('全国外卖差评汇总群', '', 'summary', true, true),
 ];
 
+const ACTIVE_ONLY_NAMES = new Set(['北京分公司', '上海分公司', '全国外卖差评汇总群']);
+
 chrome.runtime.onInstalled.addListener(async () => {
-  const { rulesVersion = 0 } = await chrome.storage.local.get(['rulesVersion']);
-  if (rulesVersion < 2) {
-    await chrome.storage.local.set({ rules: DEFAULT_NATIONAL_RULES, rulesVersion: 2 });
+  const { rulesVersion = 0, rules = [] } = await chrome.storage.local.get(['rulesVersion', 'rules']);
+  if (rulesVersion < 3) {
+    if (Array.isArray(rules) && rules.length > 0) {
+      const updated = rules.map((r) => ({ ...r, enabled: ACTIVE_ONLY_NAMES.has(r.name) }));
+      await chrome.storage.local.set({ rules: updated, rulesVersion: 3 });
+    } else {
+      await chrome.storage.local.set({ rules: DEFAULT_NATIONAL_RULES, rulesVersion: 3 });
+    }
   }
 });
 

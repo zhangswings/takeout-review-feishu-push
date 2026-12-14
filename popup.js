@@ -18,10 +18,10 @@ const btnMainAction = document.getElementById('btnMainAction');
 const TEST_WEBHOOK = '';
 const TEST_SECRET = '';
 
-function mkRule(name, province, mode = 'detail', sendIfEmpty = false) {
+function mkRule(name, province, mode = 'detail', sendIfEmpty = false, enabled = false) {
   return {
     name,
-    enabled: true,
+    enabled,
     mode,
     province,
     maxScore: 3,
@@ -35,7 +35,7 @@ function mkRule(name, province, mode = 'detail', sendIfEmpty = false) {
 
 const DEFAULT_FALLBACK_RULES = [
   // 1. 华北/华中/西北 8 个单省群
-  mkRule('北京分公司', '北京'),
+  mkRule('北京分公司', '北京', 'detail', false, true),
   mkRule('山东分公司', '山东'),
   mkRule('天津分公司', '天津'),
   mkRule('河北分公司', '河北'),
@@ -44,7 +44,7 @@ const DEFAULT_FALLBACK_RULES = [
   mkRule('山西分公司', '山西'),
   mkRule('陕西分公司', '陕西'),
   // 2. 华东 3 个单省群
-  mkRule('上海分公司', '上海'),
+  mkRule('上海分公司', '上海', 'detail', false, true),
   mkRule('江苏分公司', '江苏'),
   mkRule('浙江分公司', '浙江'),
   // 3. 华南 2 省合并群
@@ -55,7 +55,7 @@ const DEFAULT_FALLBACK_RULES = [
     '新疆,安徽,江西,内蒙古,湖南,甘肃,辽宁,四川,宁夏,广西,西藏,云南,吉林,重庆,贵州,海南,黑龙江,青海'
   ),
   // 5. 全国汇总群
-  mkRule('全国外卖差评汇总群', '', 'summary', true),
+  mkRule('全国外卖差评汇总群', '', 'summary', true, true),
 ];
 
 let rules = [];
