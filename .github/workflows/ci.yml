@@ -16,3 +16,5 @@ jobs:
           node-version: '22'
       - name: Check JS syntax and manifest.json
         run: npm run lint
+      - name: Run unit tests
+        run: npm test

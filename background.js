@@ -790,11 +790,13 @@ function matchRuleProvince(item, ruleProvince) {
   const raw = (ruleProvince || '').trim();
   if (!raw) return true;
   const targets = raw.split(/[,，、\s]+/).filter(Boolean);
+  const inferred = inferProvinceFromText(`${item.city || ''} ${item.shopName || ''}`);
   return targets.some(
     (t) =>
       (item.province && (item.province.includes(t) || t.includes(item.province))) ||
       (item.city && (item.city.includes(t) || t.includes(item.city))) ||
-      (item.shopName && item.shopName.includes(t))
+      (item.shopName && item.shopName.includes(t)) ||
+      (inferred && (inferred.includes(t) || t.includes(inferred)))
   );
 }
 

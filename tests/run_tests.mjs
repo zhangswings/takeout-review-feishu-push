@@ -1,0 +1,154 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import vm from 'node:vm';
+import crypto from 'node:crypto';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const rootDir = path.resolve(__dirname, '..');
+const bgCode = fs.readFileSync(path.join(rootDir, 'background.js'), 'utf8');
+
+// Minimal Chrome MV3 mock sandbox to load background.js pure functions
+const sandbox = {
+  console,
+  TextEncoder,
+  Blob,
+  FormData: class {},
+  URL,
+  btoa: (str) => Buffer.from(str, 'binary').toString('base64'),
+  crypto: {
+    subtle: crypto.webcrypto.subtle,
+  },
+  setTimeout,
+  clearTimeout,
+  chrome: {
+    runtime: {
+      onInstalled: { addListener: () => {} },
+      onMessage: { addListener: () => {} },
+    },
+    alarms: {
+      clear: async () => {},
+      create: async () => {},
+      onAlarm: { addListener: () => {} },
+    },
+    storage: {
+      local: {
+        get: async () => ({}),
+        set: async () => {},
+      },
+    },
+    tabs: {
+      query: async () => [],
+      create: async () => ({ id: 1 }),
+      remove: async () => {},
+      onUpdated: { addListener: () => {}, removeListener: () => {} },
+    },
+    scripting: {
+      executeScript: async () => [{ result: [] }],
+    },
+  },
+};
+
+vm.createContext(sandbox);
+vm.runInContext(bgCode + '\n;this.__DEFAULT_RULES__ = DEFAULT_NATIONAL_RULES;', sandbox);
+
+let passed = 0;
+async function test(name, fn) {
+  await fn();
+  console.log(`✓ ${name}`);
+  passed += 1;
+}
+
+await test('inferProvinceFromText: 识别门店名中的省份与直辖市', () => {
+  assert.equal(sandbox.inferProvinceFromText('260274夸父炸串（北京朝阳大悦城店）'), '北京');
+  assert.equal(sandbox.inferProvinceFromText('7887夸父炸串（上海浦东新达汇三林店）'), '上海');
+  assert.equal(sandbox.inferProvinceFromText('260252夸父炸串（山东青岛黄岛家佳源店）'), '山东');
+});
+
+await test('inferProvinceFromText: 仅含地级市时自动映射到省份', () => {
+  assert.equal(sandbox.inferProvinceFromText('夸父炸串（苏州工业园区店）'), '江苏');
+  assert.equal(sandbox.inferProvinceFromText('夸父炸串（深圳市南山海岸城店）'), '广东');
+  assert.equal(sandbox.inferProvinceFromText('夸父炸串（义乌万达店）'), '浙江');
+  assert.equal(sandbox.inferProvinceFromText('夸父炸串（哈尔滨中央大街店）'), '黑龙江');
+});
+
+await test('matchRuleProvince: 单省、多省合并与全国全量匹配', () => {
+  const itemGD = { province: '未知省份', city: '', shopName: '夸父炸串（深圳南山店）' };
+  const itemFJ = { province: '福建', city: '厦门', shopName: '夸父炸串（厦门SM店）' };
+  const itemBJ = { province: '北京', city: '北京', shopName: '夸父炸串（北京西单店）' };
+
+  assert.equal(sandbox.matchRuleProvince(itemGD, '广东,福建'), true);
+  assert.equal(sandbox.matchRuleProvince(itemFJ, '广东,福建'), true);
+  assert.equal(sandbox.matchRuleProvince(itemBJ, '广东,福建'), false);
+  assert.equal(sandbox.matchRuleProvince(itemBJ, ''), true);
+});
+
+await test('buildDetailCardsWithTable: 43条短差评动态装入1张卡片且不超过28KB', () => {
+  const items = Array.from({ length: 43 }, (_, i) => ({
+    province: '北京',
+    city: '北京',
+    shopName: `2600${i}夸父炸串（北京测试店）`,
+    platform: '美团外卖',
+    score: (i % 3) + 1,
+    content: '包装漏汤，炸串有点凉',
+  }));
+  const rule = { name: '北京分公司', province: '北京', maxScore: 3 };
+  const cards = sandbox.buildDetailCardsWithTable(rule, '2026-12-13', items);
+  assert.equal(cards.length, 1);
+  const bytes = new TextEncoder().encode(JSON.stringify(cards[0])).length;
+  assert.ok(bytes <= 28000, `Expected <= 28000 bytes, got ${bytes}`);
+});
+
+await test('buildDetailCardsWithTable: 80条长文本差评自动拆卡且每卡均不超过28KB', () => {
+  const longText = '味道偏咸而且配送时间太长了，拿到手的时候已经完全凉透了，包装袋也有点破损漏油，希望门店能加强出餐打包检查。'.repeat(2);
+  const items = Array.from({ length: 80 }, (_, i) => ({
+    province: '上海',
+    city: '上海',
+    shopName: `2611${i}夸父炸串（上海长宁龙之梦店）`,
+    platform: '淘宝闪购',
+    score: 1,
+    content: longText,
+  }));
+  const rule = { name: '上海分公司', province: '上海', maxScore: 3 };
+  const cards = sandbox.buildDetailCardsWithTable(rule, '2026-12-13', items);
+  assert.ok(cards.length >= 2, `Expected >= 2 cards for 80 long items, got ${cards.length}`);
+  for (const c of cards) {
+    const bytes = new TextEncoder().encode(JSON.stringify(c)).length;
+    assert.ok(bytes <= 28000, `Card exceeded 28000 bytes: ${bytes}`);
+  }
+});
+
+await test('buildCsvString: 包含 UTF-8 BOM 且正确转义引号与换行', () => {
+  const csv = sandbox.buildCsvString('2026-12-13', [
+    {
+      commentTime: '2026-12-13 18:20:00',
+      platform: '美团外卖',
+      province: '上海',
+      city: '上海',
+      shopName: '测试"门店",A',
+      poiId: '12345',
+      score: 1,
+      content: '第一行\n第二行',
+    },
+  ]);
+  assert.ok(csv.startsWith('\uFEFF'), 'Missing UTF-8 BOM');
+  assert.ok(csv.includes('"测试""门店"",A"'), 'Quotes not escaped properly');
+});
+
+await test('computeFeishuSign: 与 Node crypto HMAC-SHA256 签名完全一致', async () => {
+  const ts = '1797220000';
+  const secret = 'TestSecret123';
+  const actual = await sandbox.computeFeishuSign(ts, secret);
+  const expected = crypto.createHmac('sha256', `${ts}\n${secret}`).digest('base64');
+  assert.equal(actual, expected);
+});
+
+await test('DEFAULT_NATIONAL_RULES: 仅启用北京、上海、全国汇总共3项', () => {
+  const rules = sandbox.__DEFAULT_RULES__;
+  assert.equal(rules.length, 14);
+  const enabledNames = rules.filter((r) => r.enabled).map((r) => r.name);
+  assert.deepEqual(JSON.parse(JSON.stringify(enabledNames)), ['北京分公司', '上海分公司', '全国外卖差评汇总群']);
+});
+
+console.log(`\nALL ${passed} TESTS PASSED`);

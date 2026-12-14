@@ -130,13 +130,15 @@ function matchRuleItems(rule, items) {
   const targets = raw ? raw.split(/[,，、\s]+/).filter(Boolean) : [];
   return items.filter((it) => {
     const sOk = Number(it.score) <= Number(rule.maxScore || 3);
+    const inferred = inferProvincePopup(`${it.city || ''} ${it.shopName || ''}`);
     const pOk =
       targets.length === 0 ||
       targets.some(
         (t) =>
           (it.province && (it.province.includes(t) || t.includes(it.province))) ||
           (it.city && (it.city.includes(t) || t.includes(it.city))) ||
-          (it.shopName && it.shopName.includes(t))
+          (it.shopName && it.shopName.includes(t)) ||
+          (inferred && (inferred.includes(t) || t.includes(inferred)))
       );
     return sOk && pOk;
   });

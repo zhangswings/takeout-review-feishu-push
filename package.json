@@ -5,6 +5,7 @@
   "private": true,
   "scripts": {
     "lint": "node --check background.js && node --check popup.js && node --check options.js && node -e \"JSON.parse(require('fs').readFileSync('manifest.json','utf8'))\"",
+    "test": "node tests/run_tests.mjs",
     "pack": "zip -r takeout-review-feishu-push-v1.0.0.zip manifest.json background.js popup.html popup.js options.html options.js icons/ config.example.json README.md LICENSE"
   },
   "license": "MIT"
