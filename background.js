@@ -118,9 +118,16 @@ async function setupDailyAlarm(schedule) {
   });
 }
 
+chrome.runtime.onStartup.addListener(async () => {
+  const { schedule = {} } = await chrome.storage.local.get(['schedule']);
+  if (schedule.enabled) {
+    await setupDailyAlarm(schedule);
+  }
+});
+
 chrome.alarms.onAlarm.addListener(async (alarm) => {
   if (alarm.name !== 'daily_wmt_push') return;
-  const { schedule = {} } = await chrome.storage.local.get(['schedule']);
+  const { schedule = {}, rules = [] } = await chrome.storage.local.get(['schedule', 'rules']);
   if (!schedule.enabled) return;
   const now = new Date();
   const yest = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
@@ -131,6 +138,24 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
     await handlePushAll({ dateStr, items, createIsolatedSheets: false });
   } catch (err) {
     console.error('[定时推送失败]', err);
+    const fallbackRule = rules.find((r) => r.enabled && r.webhook) || rules.find((r) => r.webhook);
+    if (fallbackRule) {
+      await sendWebhook(fallbackRule.webhook, fallbackRule.secret, {
+        msg_type: 'interactive',
+        card: {
+          schema: '2.0',
+          header: { template: 'orange', title: { tag: 'plain_text', content: `⚠️ ${dateStr} 定时推送失败提醒` } },
+          body: {
+            elements: [
+              {
+                tag: 'markdown',
+                content: `定时拉取美团外卖差评失败：**${err.message}**\n请打开浏览器重新登录 \`pos.meituan.com\` 后在插件弹窗手动补推。`,
+              },
+            ],
+          },
+        },
+      }).catch(() => {});
+    }
   }
 });
 

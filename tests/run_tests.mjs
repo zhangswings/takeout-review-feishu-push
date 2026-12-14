@@ -25,6 +25,7 @@ const sandbox = {
   chrome: {
     runtime: {
       onInstalled: { addListener: () => {} },
+      onStartup: { addListener: () => {} },
       onMessage: { addListener: () => {} },
     },
     alarms: {

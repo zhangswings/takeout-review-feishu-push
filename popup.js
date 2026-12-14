@@ -167,12 +167,13 @@ function wrapTextLines(ctx, text, maxWidth, maxLines = 4) {
 }
 
 async function renderTablePngBlob(rule, dateStr, items) {
-  const scale = 2;
+  let scale = 2;
   const W = 980;
   const padX = 24;
   const headerH = 86;
   const theadH = 38;
   const footerH = 34;
+  const MAX_PNG_ROWS = 180;
 
   // 预计算每行高度
   const tmpCanvas = document.createElement('canvas');
@@ -187,7 +188,9 @@ async function renderTablePngBlob(rule, dateStr, items) {
     { title: '评价内容', x: padX + 494, w: W - padX * 2 - 494 },
   ];
 
-  const sorted = [...items].sort((a, b) => Number(a.score) - Number(b.score));
+  const sortedAll = [...items].sort((a, b) => Number(a.score) - Number(b.score));
+  const truncated = sortedAll.length > MAX_PNG_ROWS;
+  const sorted = truncated ? sortedAll.slice(0, MAX_PNG_ROWS) : sortedAll;
   const rowMetas = sorted.map((it, idx) => {
     const shopLines = wrapTextLines(tctx, it.shopName, cols[2].w - 16, 2);
     const contentLines = wrapTextLines(tctx, it.content || '（无文字评价）', cols[4].w - 16, 3);
@@ -198,6 +201,7 @@ async function renderTablePngBlob(rule, dateStr, items) {
 
   const totalRowsH = rowMetas.reduce((acc, r) => acc + r.rowH, 0);
   const H = headerH + theadH + totalRowsH + footerH + 16;
+  if (H * scale > 30000) scale = 1; // 防止超出 Chrome Canvas 32767px 物理高度上限
 
   const canvas = document.createElement('canvas');
   canvas.width = W * scale;
@@ -322,7 +326,10 @@ async function renderTablePngBlob(rule, dateStr, items) {
   // 页脚
   ctx.fillStyle = '#94a3b8';
   ctx.font = '11.5px -apple-system, "PingFang SC", sans-serif';
-  ctx.fillText(`外卖差评飞书推送助手 · 生成日期 ${dateStr}`, padX, H - 14);
+  const footNote = truncated
+    ? `外卖差评飞书推送助手 · 生成日期 ${dateStr}（全量 ${sortedAll.length} 条，长图展示前 ${MAX_PNG_ROWS} 条，完整请导出 CSV）`
+    : `外卖差评飞书推送助手 · 生成日期 ${dateStr}`;
+  ctx.fillText(footNote, padX, H - 14);
 
   return new Promise((resolve) => canvas.toBlob((blob) => resolve(blob), 'image/png'));
 }

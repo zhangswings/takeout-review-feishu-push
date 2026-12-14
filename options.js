@@ -114,6 +114,14 @@ function renderSidebar() {
   });
 }
 
+function escAttr(s) {
+  return String(s ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
 function renderInspector() {
   if (rules.length === 0) {
     inspectorEl.innerHTML =
@@ -151,7 +159,7 @@ function renderInspector() {
       <div class="grid-2">
         <div>
           <label class="field-lbl">群名称（展示在飞书卡片标题）</label>
-          <input type="text" data-k="name" value="${r.name || ''}" placeholder="如：上海分公司">
+          <input type="text" data-k="name" value="${escAttr(r.name)}" placeholder="如：上海分公司">
         </div>
         <div>
           <label class="field-lbl">推送形式</label>
@@ -162,7 +170,7 @@ function renderInspector() {
         </div>
         <div>
           <label class="field-lbl">匹配省/直辖市（多省用逗号分隔，留空=全国）</label>
-          <input type="text" data-k="province" value="${r.province || ''}" placeholder="如：广东,福建">
+          <input type="text" data-k="province" value="${escAttr(r.province)}" placeholder="如：广东,福建">
         </div>
         <div>
           <label class="field-lbl">星级阈值</label>
@@ -190,11 +198,11 @@ function renderInspector() {
             <span>飞书群机器人 Webhook URL</span>
             <span id="whBadge" class="badge-inline ${webhookOk ? 'ok' : 'warn'}">${webhookOk ? '格式有效' : '待填写'}</span>
           </label>
-          <input type="text" data-k="webhook" value="${r.webhook || ''}" placeholder="https://open.feishu.cn/open-apis/bot/v2/hook/...">
+          <input type="text" data-k="webhook" value="${escAttr(r.webhook)}" placeholder="https://open.feishu.cn/open-apis/bot/v2/hook/...">
         </div>
         <div>
           <label class="field-lbl">机器人签名密钥 Secret（开启签名校验时填写）</label>
-          <input type="text" data-k="secret" value="${r.secret || ''}" placeholder="选填">
+          <input type="text" data-k="secret" value="${escAttr(r.secret)}" placeholder="选填">
         </div>
         <div>
           <label class="field-lbl">无差评时是否仍发送</label>
@@ -211,11 +219,11 @@ function renderInspector() {
       <div class="grid-2">
         <div>
           <label class="field-lbl">飞书群聊 chat_id（直传 CSV 文件时填写）</label>
-          <input type="text" data-k="chatId" value="${r.chatId || ''}" placeholder="oc_xxxxxxxx">
+          <input type="text" data-k="chatId" value="${escAttr(r.chatId)}" placeholder="oc_xxxxxxxx">
         </div>
         <div>
           <label class="field-lbl">卡片底部直达链接（多维表格/视图 URL）</label>
-          <input type="text" data-k="bitableUrl" value="${r.bitableUrl || ''}" placeholder="https://xxx.feishu.cn/...">
+          <input type="text" data-k="bitableUrl" value="${escAttr(r.bitableUrl)}" placeholder="https://xxx.feishu.cn/...">
         </div>
       </div>
     </div>
