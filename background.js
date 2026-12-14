@@ -258,18 +258,53 @@ function inferProvinceFromText(text) {
   return '';
 }
 
+function extractPlatform(raw) {
+  const strCand =
+    raw.wmTypeName ||
+    raw.platformName ||
+    raw.sourceName ||
+    raw.channelName ||
+    raw.wmPlatformName ||
+    raw.appTypeName ||
+    raw.sourceTypeName ||
+    raw.sourceDesc;
+  if (strCand) return String(strCand);
+
+  const code =
+    raw.wmType ??
+    raw.sourceType ??
+    raw.channelType ??
+    raw.channel ??
+    raw.source ??
+    raw.platform ??
+    raw.appType ??
+    raw.orderSource;
+  if (code !== undefined && code !== null && code !== '') {
+    return `渠道(${code})`;
+  }
+  return '外卖平台';
+}
+
 function normalizeItem(raw) {
   const shopName = raw.poiName || raw.shopName || raw.wmPoiName || raw.storeName || `门店(${raw.poiId || ''})`;
   const city = raw.cityName || raw.city || '';
   const explicitProv = raw.provinceName || raw.province || raw.poiProvince || raw.regionName || '';
   const inferred = inferProvinceFromText(`${explicitProv} ${city} ${shopName}`);
+  const scoreVal =
+    raw.finalScore ??
+    raw.score ??
+    raw.orderScore ??
+    raw.star ??
+    raw.commentScore ??
+    raw.wmScore ??
+    0;
   return {
     province: explicitProv || inferred || '未知省份',
     city,
     shopName,
     poiId: raw.poiId || raw.wmPoiId || '',
-    platform: raw.wmTypeName || raw.platformName || raw.sourceName || raw.wmType || '外卖平台',
-    score: raw.finalScore ?? raw.score ?? raw.orderScore ?? 0,
+    platform: extractPlatform(raw),
+    score: scoreVal,
     content: raw.commentContent || raw.content || raw.comment || '（无文字评价）',
     commentTime: raw.commentTimeStr || raw.createTimeStr || raw.commentDate || '',
   };

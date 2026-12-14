@@ -272,7 +272,7 @@ function applyLoadedData(items, fromCache) {
   );
   renderRules();
   updateActionButtons();
-  const hasUnknownPlat = cachedItems.some((it) => it.platform === '外卖平台');
+  const hasUnknownPlat = cachedItems.some((it) => it.platform === '外卖平台' || String(it.platform).startsWith('渠道('));
   btnCopyRaw.style.display = hasUnknownPlat ? 'inline-block' : 'none';
 }
 
