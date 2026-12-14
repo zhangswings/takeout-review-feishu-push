@@ -129,7 +129,8 @@ function matchRuleItems(rule, items) {
   const raw = (rule.province || '').trim();
   const targets = raw ? raw.split(/[,，、\s]+/).filter(Boolean) : [];
   return items.filter((it) => {
-    const sOk = Number(it.score) <= Number(rule.maxScore || 3);
+    const sc = Number(it.score);
+    const sOk = sc > 0 && sc <= Number(rule.maxScore || 3);
     const inferred = inferProvincePopup(`${it.city || ''} ${it.shopName || ''}`);
     const pOk =
       targets.length === 0 ||
@@ -226,7 +227,7 @@ async function checkLocalCacheForDate(dateStr) {
   kpiStripEl.style.display = 'none';
   provSummaryHintEl.textContent = '';
 
-  const cacheKey = `cache_${dateStr}`;
+  const cacheKey = `cache_v2_${dateStr}`;
   const stored = await chrome.storage.local.get([cacheKey]);
   if (Array.isArray(stored[cacheKey])) {
     applyLoadedData(stored[cacheKey], true);

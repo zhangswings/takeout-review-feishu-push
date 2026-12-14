@@ -151,4 +151,35 @@ await test('DEFAULT_NATIONAL_RULES: 仅启用北京、上海、全国汇总共3�
   assert.deepEqual(JSON.parse(JSON.stringify(enabledNames)), ['北京分公司', '上海分公司', '全国外卖差评汇总群']);
 });
 
+await test('normalizeItem: 真实美团响应 JSON（commentTypeStr / wmPoiType / productScore / commentTime）', () => {
+  const mtItem = sandbox.normalizeItem({
+    wmPoiType: 'meituan',
+    poiName: '2149夸父炸串（河北保定涞源广平大街店）',
+    commentTime: '2026/12/13',
+    score: null,
+    finalScore: null,
+    productScore: 5,
+    commentTypeStr: '美团外卖',
+    poiId: '601581283',
+  });
+  assert.equal(mtItem.platform, '美团外卖');
+  assert.equal(mtItem.province, '河北');
+  assert.equal(mtItem.score, 5);
+  assert.equal(mtItem.commentTime, '2026/12/13');
+
+  const tbItem = sandbox.normalizeItem({
+    wmPoiType: 'eleme',
+    poiName: '261290夸父炸串（湖南长沙雨花高铁吾悦广场店）',
+    commentTime: '2026/12/13',
+    score: 1,
+    finalScore: 1,
+    commentContent: '筷子也不知道放',
+    commentTypeStr: '淘宝闪购',
+    poiId: '602250393',
+  });
+  assert.equal(tbItem.platform, '淘宝闪购');
+  assert.equal(tbItem.province, '湖南');
+  assert.equal(tbItem.score, 1);
+});
+
 console.log(`\nALL ${passed} TESTS PASSED`);

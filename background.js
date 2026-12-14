@@ -260,6 +260,7 @@ function inferProvinceFromText(text) {
 
 function extractPlatform(raw) {
   const strCand =
+    raw.commentTypeStr ||
     raw.wmTypeName ||
     raw.platformName ||
     raw.sourceName ||
@@ -269,6 +270,16 @@ function extractPlatform(raw) {
     raw.sourceTypeName ||
     raw.sourceDesc;
   if (strCand) return String(strCand);
+
+  const poiTypeMap = {
+    meituan: '美团外卖',
+    eleme: '淘宝闪购',
+    taobao: '淘宝闪购',
+    jd: '京东外卖',
+    jddj: '京东外卖',
+  };
+  const poiType = String(raw.wmPoiType || '').toLowerCase();
+  if (poiTypeMap[poiType]) return poiTypeMap[poiType];
 
   const code =
     raw.wmType ??
@@ -285,28 +296,38 @@ function extractPlatform(raw) {
   return '外卖平台';
 }
 
+function extractScore(raw) {
+  const candidates = [
+    raw.finalScore,
+    raw.score,
+    raw.orderScore,
+    raw.productScore,
+    raw.star,
+    raw.commentScore,
+    raw.wmScore,
+  ];
+  for (const v of candidates) {
+    if (v !== undefined && v !== null && v !== '' && Number(v) > 0) {
+      return Number(v);
+    }
+  }
+  return 0;
+}
+
 function normalizeItem(raw) {
   const shopName = raw.poiName || raw.shopName || raw.wmPoiName || raw.storeName || `门店(${raw.poiId || ''})`;
   const city = raw.cityName || raw.city || '';
   const explicitProv = raw.provinceName || raw.province || raw.poiProvince || raw.regionName || '';
   const inferred = inferProvinceFromText(`${explicitProv} ${city} ${shopName}`);
-  const scoreVal =
-    raw.finalScore ??
-    raw.score ??
-    raw.orderScore ??
-    raw.star ??
-    raw.commentScore ??
-    raw.wmScore ??
-    0;
   return {
     province: explicitProv || inferred || '未知省份',
     city,
     shopName,
     poiId: raw.poiId || raw.wmPoiId || '',
     platform: extractPlatform(raw),
-    score: scoreVal,
+    score: extractScore(raw),
     content: raw.commentContent || raw.content || raw.comment || '（无文字评价）',
-    commentTime: raw.commentTimeStr || raw.createTimeStr || raw.commentDate || '',
+    commentTime: raw.commentTime || raw.commentTimeStr || raw.createTimeStr || raw.commentDate || '',
   };
 }
 
@@ -330,7 +351,7 @@ function waitForTabComplete(tabId, timeoutMs = 15000) {
 }
 
 async function handleFetchComments({ dateStr, forceRefresh }) {
-  const cacheKey = `cache_${dateStr}`;
+  const cacheKey = `cache_v2_${dateStr}`;
   if (!forceRefresh) {
     const cached = await chrome.storage.local.get([cacheKey]);
     if (Array.isArray(cached[cacheKey])) {
@@ -831,7 +852,8 @@ async function handlePushAll({ dateStr, items, createIsolatedSheets, selectedInd
 
     const matched = itemsToUse
       .filter((it) => {
-        const scoreOk = Number(it.score) <= Number(rule.maxScore || 3);
+        const sc = Number(it.score);
+        const scoreOk = sc > 0 && sc <= Number(rule.maxScore || 3);
         const provOk = matchRuleProvince(it, rule.province);
         return scoreOk && provOk;
       })
