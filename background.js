@@ -326,7 +326,10 @@ async function handleFetchComments({ dateStr, forceRefresh }) {
 
     const rawItems = result || [];
     const items = rawItems.map(normalizeItem);
-    await chrome.storage.local.set({ [cacheKey]: items });
+    await chrome.storage.local.set({
+      [cacheKey]: items,
+      lastFirstRaw: rawItems[0] || null,
+    });
     return { items, fromCache: false, firstRaw: rawItems[0] || null };
   } finally {
     if (tempTabId !== null) {
@@ -537,21 +540,18 @@ function buildDetailCardsWithTable(rule, dateStr, matchedItems) {
     (topShops ? `\n**差评较多门店 TOP5**：\n${topShops}` : '');
 
   const targetUrl = rule._generatedSheetUrl || rule.bitableUrl;
-  const pageSize = 25;
-  const chunks = [];
-  for (let i = 0; i < matchedItems.length; i += pageSize) {
-    chunks.push(matchedItems.slice(i, i + pageSize));
-  }
-  if (chunks.length === 0) chunks.push([]);
+  const MAX_CARD_BYTES = 28000; // 飞书单卡 30KB 上限，留 ~2.7KB 安全余量（含签名字段）
+  const MAX_ROWS_PER_CARD = 50;
+  const encoder = new TextEncoder();
 
-  return chunks.map((chunk, idx) => {
+  function buildSingleCard(chunk, idx, totalChunks) {
     const elements = [];
     if (idx === 0) {
       elements.push({ tag: 'markdown', content: summaryMarkdown });
     } else {
       elements.push({
         tag: 'markdown',
-        content: `续上表（第 ${idx * pageSize + 1}–${idx * pageSize + chunk.length} 条，共 ${matchedItems.length} 条）`,
+        content: `续上表（本卡 ${chunk.length} 条，全量共 ${matchedItems.length} 条）`,
       });
     }
 
@@ -581,7 +581,7 @@ function buildDetailCardsWithTable(rule, dateStr, matchedItems) {
       });
     }
 
-    if (targetUrl && idx === chunks.length - 1) {
+    if (targetUrl && idx === totalChunks - 1) {
       elements.push({
         tag: 'button',
         text: { tag: 'plain_text', content: '打开完整差评明细表' },
@@ -590,7 +590,7 @@ function buildDetailCardsWithTable(rule, dateStr, matchedItems) {
       });
     }
 
-    const pageSuffix = chunks.length > 1 ? ` (${idx + 1}/${chunks.length})` : '';
+    const pageSuffix = totalChunks > 1 ? ` (${idx + 1}/${totalChunks})` : '';
     return {
       msg_type: 'interactive',
       card: {
@@ -605,7 +605,29 @@ function buildDetailCardsWithTable(rule, dateStr, matchedItems) {
         body: { elements },
       },
     };
-  });
+  }
+
+  // 动态按字节体积（28KB）与最大行数（50行）贪心装箱，尽量减少卡片拆分数量
+  const chunks = [];
+  if (matchedItems.length === 0) {
+    chunks.push([]);
+  } else {
+    let current = [];
+    for (const item of matchedItems) {
+      const candidate = [...current, item];
+      const testCard = buildSingleCard(candidate, chunks.length, 99);
+      const bytes = encoder.encode(JSON.stringify(testCard)).length;
+      if (current.length > 0 && (bytes > MAX_CARD_BYTES || candidate.length > MAX_ROWS_PER_CARD)) {
+        chunks.push(current);
+        current = [item];
+      } else {
+        current = candidate;
+      }
+    }
+    if (current.length > 0) chunks.push(current);
+  }
+
+  return chunks.map((chunk, idx) => buildSingleCard(chunk, idx, chunks.length));
 }
 
 function buildSummaryTableCard(rule, dateStr, matchedItems) {

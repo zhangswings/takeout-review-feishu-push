@@ -11,6 +11,7 @@ const kpiProvEl = document.getElementById('kpiProv');
 const rulesListEl = document.getElementById('rulesList');
 const provSummaryHintEl = document.getElementById('provSummaryHint');
 const statusBannerEl = document.getElementById('statusBanner');
+const btnCopyRaw = document.getElementById('btnCopyRaw');
 const btnExportCsv = document.getElementById('btnExportCsv');
 const btnMainAction = document.getElementById('btnMainAction');
 
@@ -269,7 +270,19 @@ function applyLoadedData(items, fromCache) {
   );
   renderRules();
   updateActionButtons();
+  const hasUnknownPlat = cachedItems.some((it) => it.platform === '外卖平台');
+  btnCopyRaw.style.display = hasUnknownPlat ? 'inline-block' : 'none';
 }
+
+btnCopyRaw.onclick = async () => {
+  const { lastFirstRaw } = await chrome.storage.local.get(['lastFirstRaw']);
+  if (!lastFirstRaw) {
+    setBanner('暂无原始字段缓存，请先点一次「↻ 强制刷新」', 'err');
+    return;
+  }
+  await navigator.clipboard.writeText(JSON.stringify(lastFirstRaw, null, 2));
+  setBanner('✓ 已复制第1条原始 JSON，直接粘贴发我即可对齐平台字段', 'ok');
+};
 
 async function runFetch(forceRefresh) {
   try {
