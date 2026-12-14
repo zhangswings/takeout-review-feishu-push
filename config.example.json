@@ -7,7 +7,7 @@
   },
   "schedule": {
     "enabled": false,
-    "time": "09:00"
+    "time": "09:30"
   },
   "rules": [
     { "name": "北京分公司", "enabled": true, "mode": "detail", "province": "北京", "maxScore": 3, "webhook": "", "secret": "", "chatId": "", "bitableUrl": "", "sendIfEmpty": false },

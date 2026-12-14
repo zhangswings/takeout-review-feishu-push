@@ -312,7 +312,7 @@ function getBitableObj() {
 function getScheduleObj() {
   return {
     enabled: schedEnabledEl.checked,
-    time: schedTimeEl.value || '09:00',
+    time: schedTimeEl.value || '09:30',
   };
 }
 
@@ -327,7 +327,7 @@ async function loadConfig() {
 
   const sc = data.schedule || {};
   schedEnabledEl.checked = !!sc.enabled;
-  schedTimeEl.value = sc.time || '09:00';
+  schedTimeEl.value = sc.time || '09:30';
   markDirty(false);
   renderSidebar();
   renderInspector();
