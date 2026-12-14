@@ -180,7 +180,10 @@ function renderInspector() {
     </div>
 
     <div class="section-block">
-      <div class="section-title">2. 飞书机器人接入</div>
+      <div class="section-title" style="display:flex;justify-content:space-between;align-items:center;">
+        <span>2. 飞书机器人接入</span>
+        <a href="https://onepiece-group.feishu.cn/wiki/N0u3wkgpXiWzsNkxgvMcyk6Lndg" target="_blank" rel="noopener" style="font-size:11.5px;font-weight:500;color:var(--accent);text-decoration:none;text-transform:none;letter-spacing:0;">如何获取 Webhook 与签名密钥？ ↗</a>
+      </div>
       <div class="grid-2">
         <div class="full">
           <label class="field-lbl">
