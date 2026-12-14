@@ -1,0 +1,373 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<style>
+  :root {
+    --bg: #f5f6f8;
+    --surface: #ffffff;
+    --surface-2: #fafbfc;
+    --ink: #111827;
+    --muted: #6b7280;
+    --border: rgba(15, 23, 42, 0.09);
+    --accent: #17557f;
+    --accent-hover: #124466;
+    --accent-soft: rgba(23, 85, 127, 0.09);
+    --green: #15803d;
+    --green-soft: rgba(21, 128, 61, 0.10);
+    --red: #b91c1c;
+    --red-soft: rgba(185, 28, 28, 0.09);
+    --amber: #b45309;
+    --amber-soft: rgba(180, 83, 9, 0.10);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    width: 396px;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", sans-serif;
+    font-size: 13px;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* Header */
+  .header {
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    padding: 12px 16px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .brand img {
+    width: 26px;
+    height: 26px;
+    border-radius: 7px;
+  }
+  .brand-title {
+    font-size: 14px;
+    font-weight: 650;
+    letter-spacing: -0.01em;
+  }
+  .brand-sub {
+    font-size: 11px;
+    color: var(--muted);
+  }
+  .icon-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 5px 10px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--ink);
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: background 120ms ease;
+  }
+  .icon-btn:hover { background: var(--bg); }
+
+  /* Main Container */
+  .main { padding: 12px 14px 14px; display: flex; flex-direction: column; gap: 10px; }
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 12px 14px;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
+  }
+
+  /* Date & Cache Bar */
+  .date-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 8px;
+  }
+  .sec-label {
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--muted);
+  }
+  .quick-pills {
+    display: flex;
+    gap: 4px;
+  }
+  .pill {
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-size: 11px;
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    color: var(--muted);
+    cursor: pointer;
+  }
+  .pill.active {
+    background: var(--accent-soft);
+    color: var(--accent);
+    border-color: rgba(23, 85, 127, 0.28);
+    font-weight: 600;
+  }
+  .date-row {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+  }
+  input[type="date"] {
+    flex: 1;
+    height: 32px;
+    padding: 0 10px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    font-size: 12.5px;
+    font-family: inherit;
+    color: var(--ink);
+    background: var(--surface-2);
+  }
+  .refresh-btn {
+    height: 32px;
+    padding: 0 10px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    color: var(--muted);
+    font-size: 12px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .refresh-btn:hover { color: var(--accent); border-color: rgba(23,85,127,0.3); }
+  .refresh-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+
+  /* KPI Strip */
+  .kpi-strip {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+  }
+  .kpi-box {
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 8px 10px;
+    text-align: center;
+  }
+  .kpi-num {
+    font-size: 18px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    color: var(--ink);
+    line-height: 1.2;
+  }
+  .kpi-num.red { color: var(--red); }
+  .kpi-num.accent { color: var(--accent); }
+  .kpi-lbl { font-size: 11px; color: var(--muted); margin-top: 2px; }
+
+  /* Rule List */
+  .list-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 8px;
+  }
+  .rules-scroll {
+    max-height: 190px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .rule-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 8px 10px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--surface-2);
+    transition: border-color 120ms ease;
+  }
+  .rule-row:hover { border-color: rgba(23, 85, 127, 0.25); }
+  .rule-left {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    min-width: 0;
+  }
+  .rule-left input[type="checkbox"] {
+    margin-top: 3px;
+    accent-color: var(--accent);
+    cursor: pointer;
+  }
+  .rule-name {
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--ink);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .rule-meta {
+    display: flex;
+    gap: 4px;
+    flex-wrap: wrap;
+    margin-top: 2px;
+  }
+  .chip {
+    font-size: 10.5px;
+    padding: 1px 6px;
+    border-radius: 5px;
+    background: rgba(15, 23, 42, 0.05);
+    color: var(--muted);
+  }
+  .chip.mode { background: var(--accent-soft); color: var(--accent); }
+  .rule-right {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    flex-shrink: 0;
+  }
+  .cnt-badge {
+    font-size: 12px;
+    font-weight: 650;
+    font-variant-numeric: tabular-nums;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+  }
+  .cnt-badge.has { background: var(--red-soft); color: var(--red); border-color: transparent; }
+  .cnt-badge.ok { background: var(--green-soft); color: var(--green); border-color: transparent; }
+  .rule-state { font-size: 10.5px; margin-top: 2px; color: var(--muted); }
+  .rule-state.sent { color: var(--green); font-weight: 600; }
+  .rule-state.err { color: var(--red); }
+
+  /* Status Banner */
+  .banner {
+    font-size: 12px;
+    padding: 8px 10px;
+    border-radius: 9px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    color: var(--muted);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .banner.ok { background: var(--green-soft); border-color: rgba(21,128,61,0.2); color: var(--green); }
+  .banner.err { background: var(--red-soft); border-color: rgba(185,28,28,0.2); color: var(--red); }
+  .banner.loading { background: var(--accent-soft); border-color: rgba(23,85,127,0.2); color: var(--accent); }
+
+  /* Footer */
+  .footer {
+    background: var(--surface);
+    border-top: 1px solid var(--border);
+    padding: 10px 14px;
+    display: flex;
+    gap: 8px;
+  }
+  .btn {
+    height: 36px;
+    border-radius: 9px;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    transition: all 120ms ease;
+  }
+  .btn-secondary {
+    padding: 0 12px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--ink);
+  }
+  .btn-secondary:hover:not(:disabled) { background: var(--bg); }
+  .btn-primary {
+    flex: 1;
+    border: none;
+    background: var(--accent);
+    color: #ffffff;
+  }
+  .btn-primary:hover:not(:disabled) { background: var(--accent-hover); }
+  .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+</style>
+</head>
+<body>
+
+  <div class="header">
+    <div class="brand">
+      <img src="icons/icon48.png" alt="">
+      <div>
+        <div class="brand-title">外卖差评飞书推送助手</div>
+        <div class="brand-sub" id="cacheHint">就绪 · 支持任意页面后台拉取</div>
+      </div>
+    </div>
+    <button id="btnOptions" class="icon-btn">⚙️ 配置</button>
+  </div>
+
+  <div class="main">
+    <!-- Step 1: Date & Refresh -->
+    <div class="card">
+      <div class="date-top">
+        <span class="sec-label">评价日期</span>
+        <div class="quick-pills">
+          <button class="pill active" id="pillYesterday">昨天 T-1</button>
+          <button class="pill" id="pillDayBefore">前天 T-2</button>
+        </div>
+      </div>
+      <div class="date-row">
+        <input type="date" id="dateInput">
+        <button id="btnForceFetch" class="refresh-btn" title="忽略本地缓存，重新从美团拉取">↻ 强制刷新</button>
+      </div>
+    </div>
+
+    <!-- Step 2: KPI Summary (hidden until data loaded) -->
+    <div id="kpiStrip" class="kpi-strip" style="display:none;">
+      <div class="kpi-box">
+        <div class="kpi-num red" id="kpiTotal">0</div>
+        <div class="kpi-lbl">中差评总数</div>
+      </div>
+      <div class="kpi-box">
+        <div class="kpi-num" id="kpiSevere">0</div>
+        <div class="kpi-lbl">1分严重差评</div>
+      </div>
+      <div class="kpi-box">
+        <div class="kpi-num accent" id="kpiProv">0</div>
+        <div class="kpi-lbl">涉及省/直辖市</div>
+      </div>
+    </div>
+
+    <!-- Step 3: Group Rules Preview -->
+    <div class="card">
+      <div class="list-head">
+        <span class="sec-label">目标飞书群（勾选本次推送）</span>
+        <span class="sec-label" id="provSummaryHint"></span>
+      </div>
+      <div id="rulesList" class="rules-scroll"></div>
+    </div>
+
+    <div id="statusBanner" class="banner">点击下方「拉取并预览」获取美团差评数据</div>
+  </div>
+
+  <div class="footer">
+    <button id="btnExportCsv" class="btn btn-secondary" disabled>导出 CSV</button>
+    <button id="btnMainAction" class="btn btn-primary">1. 拉取并预览</button>
+  </div>
+
+  <script src="popup.js"></script>
+</body>
+</html>

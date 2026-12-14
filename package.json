@@ -1,0 +1,11 @@
+{
+  "name": "takeout-review-feishu-push",
+  "version": "1.0.0",
+  "description": "Chrome Manifest V3 extension for fetching takeout negative reviews and routing summary + native table cards to regional Feishu groups.",
+  "private": true,
+  "scripts": {
+    "lint": "node --check background.js && node --check popup.js && node --check options.js && node -e \"JSON.parse(require('fs').readFileSync('manifest.json','utf8'))\"",
+    "pack": "zip -r takeout-review-feishu-push-v1.0.0.zip manifest.json background.js popup.html popup.js options.html options.js icons/ config.example.json README.md LICENSE"
+  },
+  "license": "MIT"
+}

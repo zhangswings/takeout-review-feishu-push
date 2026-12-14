@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>外卖差评飞书推送助手 - 配置台</title>
+<style>
+  :root {
+    --bg: #f5f6f8;
+    --surface: #ffffff;
+    --surface-2: #fafbfc;
+    --ink: #111827;
+    --muted: #6b7280;
+    --border: rgba(15, 23, 42, 0.09);
+    --accent: #17557f;
+    --accent-hover: #124466;
+    --accent-soft: rgba(23, 85, 127, 0.09);
+    --green: #15803d;
+    --red: #b91c1c;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: var(--bg);
+    color: var(--ink);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", sans-serif;
+    font-size: 14px;
+    line-height: 1.6;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* Top Header */
+  .topbar {
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    position: sticky;
+    top: 0;
+    z-index: 20;
+  }
+  .topbar-inner {
+    max-width: 960px;
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .brand img { width: 32px; height: 32px; border-radius: 8px; }
+  .brand h1 { font-size: 17px; font-weight: 700; letter-spacing: -0.01em; }
+  .brand p { font-size: 12px; color: var(--muted); }
+  .top-actions { display: flex; gap: 10px; align-items: center; }
+
+  /* Tabs */
+  .tabs-bar {
+    max-width: 960px;
+    margin: 0 auto;
+    padding: 0 24px;
+    display: flex;
+    gap: 24px;
+    border-top: 1px solid var(--border);
+  }
+  .tab-btn {
+    background: none;
+    border: none;
+    padding: 11px 2px;
+    font-size: 13.5px;
+    font-weight: 600;
+    color: var(--muted);
+    cursor: pointer;
+    border-bottom: 2px solid transparent;
+  }
+  .tab-btn.active {
+    color: var(--accent);
+    border-bottom-color: var(--accent);
+  }
+
+  /* Content */
+  .container {
+    max-width: 960px;
+    margin: 24px auto 64px;
+    padding: 0 24px;
+  }
+  .tab-pane { display: none; }
+  .tab-pane.active { display: block; }
+
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 20px;
+    margin-bottom: 16px;
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+  }
+  .card-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 14px;
+  }
+  .card-head h2 { font-size: 15.5px; font-weight: 650; }
+  .card-sub { font-size: 12.5px; color: var(--muted); margin-bottom: 14px; }
+
+  .rule-card {
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 16px;
+    margin-bottom: 12px;
+    background: var(--surface-2);
+  }
+  .rule-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 12px;
+    gap: 12px;
+  }
+  .rule-title-wrap {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-weight: 650;
+    font-size: 14px;
+  }
+  .rule-btns { display: flex; gap: 8px; }
+
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  label.field-lbl {
+    display: block;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--muted);
+    margin-bottom: 4px;
+  }
+  input[type="text"], input[type="password"], input[type="time"], select {
+    width: 100%;
+    height: 36px;
+    padding: 0 10px;
+    border: 1px solid rgba(15, 23, 42, 0.14);
+    border-radius: 8px;
+    font-size: 13px;
+    font-family: inherit;
+    background: var(--surface);
+    color: var(--ink);
+  }
+  input:focus, select:focus {
+    outline: none;
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px var(--accent-soft);
+  }
+  details.adv {
+    margin-top: 12px;
+    padding-top: 10px;
+    border-top: 1px dashed var(--border);
+  }
+  details.adv summary {
+    font-size: 12px;
+    color: var(--muted);
+    cursor: pointer;
+    user-select: none;
+  }
+  details.adv .grid-2 { margin-top: 10px; }
+
+  /* Buttons */
+  .btn {
+    height: 34px;
+    padding: 0 14px;
+    border-radius: 8px;
+    border: 1px solid rgba(15, 23, 42, 0.14);
+    background: var(--surface);
+    color: var(--ink);
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .btn:hover:not(:disabled) { background: var(--bg); }
+  .btn.sm { height: 28px; padding: 0 10px; font-size: 12px; }
+  .btn.primary { background: var(--accent); color: #fff; border: none; }
+  .btn.primary:hover:not(:disabled) { background: var(--accent-hover); }
+  .btn.danger { color: var(--red); border-color: rgba(185, 28, 28, 0.25); }
+  .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+  /* Switch */
+  .switch-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 10px 0;
+  }
+  .toast {
+    position: fixed;
+    right: 24px;
+    bottom: 24px;
+    padding: 10px 16px;
+    border-radius: 10px;
+    background: #111827;
+    color: #fff;
+    font-size: 13px;
+    font-weight: 500;
+    box-shadow: 0 8px 24px rgba(0,0,0,0.18);
+    opacity: 0;
+    transform: translateY(8px);
+    transition: all 180ms ease;
+    pointer-events: none;
+    z-index: 99;
+  }
+  .toast.show { opacity: 1; transform: translateY(0); }
+  .toast.err { background: var(--red); }
+</style>
+</head>
+<body>
+
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <img src="icons/icon48.png" alt="">
+        <div>
+          <h1>外卖差评飞书推送助手</h1>
+          <p>按省份与星级规则自动分发汇总及原生表格明细卡片</p>
+        </div>
+      </div>
+      <div class="top-actions">
+        <button id="btnSave" class="btn primary">保存全部配置</button>
+      </div>
+    </div>
+    <div class="tabs-bar">
+      <button class="tab-btn active" data-tab="rules">推送群规则</button>
+      <button class="tab-btn" data-tab="schedule">定时任务与高级设置</button>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- Tab 1: Rules -->
+    <section id="tab-rules" class="tab-pane active">
+      <div class="card">
+        <div class="card-head">
+          <h2>飞书群差异化推送规则</h2>
+          <button id="btnAddRule" class="btn sm primary">+ 新增群规则</button>
+        </div>
+        <p class="card-sub">每条规则独立过滤省份与星级，推送「汇总 + 原生飞书表格明细」卡片，可直接点「测试连接」验证机器人签名。</p>
+        <div id="rulesContainer"></div>
+      </div>
+    </section>
+
+    <!-- Tab 2: Schedule & Advanced -->
+    <section id="tab-schedule" class="tab-pane">
+      <div class="card">
+        <div class="card-head">
+          <h2>每日自动定时推送（Chrome 后台任务）</h2>
+        </div>
+        <p class="card-sub">开启后，只要浏览器处于打开状态且美团 Cookie 有效，每天到达设定时间将自动拉取昨日（T-1）差评并推送到所有已启用群。</p>
+        <div class="switch-row">
+          <div>
+            <div style="font-weight:600;">启用每日定时自动推送</div>
+            <div style="font-size:12px;color:var(--muted);">建议先手动验收几天确认稳定后再开启</div>
+          </div>
+          <input type="checkbox" id="schedEnabled" style="width:18px;height:18px;accent-color:var(--accent);cursor:pointer;">
+        </div>
+        <div class="grid-2" style="margin-top:8px;">
+          <div>
+            <label class="field-lbl">每日执行时间</label>
+            <input type="time" id="schedTime" value="09:00">
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h2>飞书自建应用凭证（可选 · 用于直接发送群 CSV 文件或独立在线表格）</h2>
+        </div>
+        <p class="card-sub">仅使用群卡片表格明细时无需填写；若需自动生成隔离电子表格或直传 CSV 文件到群，请填写飞书应用凭证。</p>
+        <div class="grid-2">
+          <div><label class="field-lbl">App ID</label><input type="text" id="btAppId" placeholder="cli_xxxxxxxx"></div>
+          <div><label class="field-lbl">App Secret</label><input type="password" id="btAppSecret" placeholder="仅保存在本地浏览器"></div>
+        </div>
+        <input id="btAppToken" type="hidden">
+        <input id="btTableId" type="hidden">
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h2>团队配置分发与备份</h2>
+        </div>
+        <p class="card-sub">配好全部省份群后，可导出 JSON 发给团队其他有美团权限的同事一键导入。</p>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;">
+          <button id="btnExport" class="btn">导出配置 JSON</button>
+          <button id="btnImport" class="btn">导入配置 JSON</button>
+          <button id="btnResetDefault" class="btn danger">重置为默认规则</button>
+          <input type="file" id="importFile" accept=".json" style="display:none;">
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div id="toast" class="toast"></div>
+  <script src="options.js"></script>
+</body>
+</html>

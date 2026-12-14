@@ -1,0 +1,28 @@
+{
+  "bitable": {
+    "appId": "",
+    "appSecret": "",
+    "appToken": "",
+    "tableId": ""
+  },
+  "schedule": {
+    "enabled": false,
+    "time": "09:00"
+  },
+  "rules": [
+    { "name": "北京分公司", "enabled": true, "mode": "detail", "province": "北京", "maxScore": 3, "webhook": "", "secret": "", "chatId": "", "bitableUrl": "", "sendIfEmpty": false },
+    { "name": "山东分公司", "enabled": true, "mode": "detail", "province": "山东", "maxScore": 3, "webhook": "", "secret": "", "chatId": "", "bitableUrl": "", "sendIfEmpty": false },
+    { "name": "天津分公司", "enabled": true, "mode": "detail", "province": "天津", "maxScore": 3, "webhook": "", "secret": "", "chatId": "", "bitableUrl": "", "sendIfEmpty": false },
+    { "name": "河北分公司", "enabled": true, "mode": "detail", "province": "河北", "maxScore": 3, "webhook": "", "secret": "", "chatId": "", "bitableUrl": "", "sendIfEmpty": false },
+    { "name": "湖北分公司", "enabled": true, "mode": "detail", "province": "湖北", "maxScore": 3, "webhook": "", "secret": "", "chatId": "", "bitableUrl": "", "sendIfEmpty": false },
+    { "name": "河南分公司", "enabled": true, "mode": "detail", "province": "河南", "maxScore": 3, "webhook": "", "secret": "", "chatId": "", "bitableUrl": "", "sendIfEmpty": false },
+    { "name": "山西分公司", "enabled": true, "mode": "detail", "province": "山西", "maxScore": 3, "webhook": "", "secret": "", "chatId": "", "bitableUrl": "", "sendIfEmpty": false },
+    { "name": "陕西分公司", "enabled": true, "mode": "detail", "province": "陕西", "maxScore": 3, "webhook": "", "secret": "", "chatId": "", "bitableUrl": "", "sendIfEmpty": false },
+    { "name": "上海分公司", "enabled": true, "mode": "detail", "province": "上海", "maxScore": 3, "webhook": "", "secret": "", "chatId": "", "bitableUrl": "", "sendIfEmpty": false },
+    { "name": "江苏分公司", "enabled": true, "mode": "detail", "province": "江苏", "maxScore": 3, "webhook": "", "secret": "", "chatId": "", "bitableUrl": "", "sendIfEmpty": false },
+    { "name": "浙江分公司", "enabled": true, "mode": "detail", "province": "浙江", "maxScore": 3, "webhook": "", "secret": "", "chatId": "", "bitableUrl": "", "sendIfEmpty": false },
+    { "name": "广东+福建分公司", "enabled": true, "mode": "detail", "province": "广东,福建", "maxScore": 3, "webhook": "", "secret": "", "chatId": "", "bitableUrl": "", "sendIfEmpty": false },
+    { "name": "其他省区合并群（18省区）", "enabled": true, "mode": "detail", "province": "新疆,安徽,江西,内蒙古,湖南,甘肃,辽宁,四川,宁夏,广西,西藏,云南,吉林,重庆,贵州,海南,黑龙江,青海", "maxScore": 3, "webhook": "", "secret": "", "chatId": "", "bitableUrl": "", "sendIfEmpty": false },
+    { "name": "全国外卖差评汇总群", "enabled": true, "mode": "summary", "province": "", "maxScore": 3, "webhook": "", "secret": "", "chatId": "", "bitableUrl": "", "sendIfEmpty": true }
+  ]
+}
