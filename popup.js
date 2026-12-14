@@ -144,12 +144,14 @@ function matchRuleItems(rule, items) {
 
 function renderRules() {
   rulesListEl.innerHTML = '';
-  if (rules.length === 0) {
-    rulesListEl.innerHTML = '<div style="color:#6b7280;font-size:12px;padding:8px;">暂无推送群规则，请点击右上角「⚙️ 配置」。</div>';
+  const enabledRules = rules.filter((r) => r.enabled);
+  if (enabledRules.length === 0) {
+    rulesListEl.innerHTML = '<div style="color:#6b7280;font-size:12px;padding:8px;">暂无已启用的推送群规则，请点击右上角「⚙️ 配置」开启。</div>';
     return;
   }
 
   rules.forEach((r, idx) => {
+    if (!r.enabled) return;
     const matchedCnt = dataReady ? matchRuleItems(r, cachedItems).length : null;
     const res = pushResultsMap[idx];
 
