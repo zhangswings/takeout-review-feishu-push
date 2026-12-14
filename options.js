@@ -1,4 +1,8 @@
-const rulesContainer = document.getElementById('rulesContainer');
+const sidebarListEl = document.getElementById('sidebarList');
+const inspectorEl = document.getElementById('inspectorPanel');
+const searchInputEl = document.getElementById('searchInput');
+const ruleCountBadgeEl = document.getElementById('ruleCountBadge');
+const dirtyPillEl = document.getElementById('dirtyPill');
 const btnAddRule = document.getElementById('btnAddRule');
 const btnSave = document.getElementById('btnSave');
 const btnResetDefault = document.getElementById('btnResetDefault');
@@ -10,10 +14,9 @@ const schedTimeEl = document.getElementById('schedTime');
 const toastEl = document.getElementById('toast');
 
 let rules = [];
+let activeIdx = 0;
+let searchTerm = '';
 let toastTimer = null;
-
-const TEST_WEBHOOK = '';
-const TEST_SECRET = '';
 
 function mkRule(name, province, mode = 'detail', sendIfEmpty = false) {
   return {
@@ -22,8 +25,8 @@ function mkRule(name, province, mode = 'detail', sendIfEmpty = false) {
     mode,
     province,
     maxScore: 3,
-    webhook: TEST_WEBHOOK,
-    secret: TEST_SECRET,
+    webhook: '',
+    secret: '',
     chatId: '',
     bitableUrl: '',
     sendIfEmpty,
@@ -59,6 +62,10 @@ function showToast(text, isErr = false) {
   }, 2800);
 }
 
+function markDirty(flag = true) {
+  dirtyPillEl.classList.toggle('show', flag);
+}
+
 // Tabs switching
 document.querySelectorAll('.tab-btn').forEach((btn) => {
   btn.onclick = () => {
@@ -69,27 +76,82 @@ document.querySelectorAll('.tab-btn').forEach((btn) => {
   };
 });
 
-function renderRules() {
-  rulesContainer.innerHTML = '';
+function renderSidebar() {
+  ruleCountBadgeEl.textContent = String(rules.length);
+  sidebarListEl.innerHTML = '';
+
+  const kw = searchTerm.trim().toLowerCase();
   rules.forEach((r, idx) => {
-    const div = document.createElement('div');
-    div.className = 'rule-card';
-    div.innerHTML = `
-      <div class="rule-top">
-        <label class="rule-title-wrap">
-          <input type="checkbox" data-k="enabled" ${r.enabled ? 'checked' : ''} style="width:16px;height:16px;accent-color:var(--accent);cursor:pointer;">
-          <span>#${idx + 1} ${r.name || '未命名群'}</span>
-        </label>
-        <div class="rule-btns">
-          <button class="btn sm" data-test="${idx}">测试连接</button>
-          <button class="btn sm danger" data-del="${idx}">删除</button>
+    if (kw) {
+      const hay = `${r.name} ${r.province}`.toLowerCase();
+      if (!hay.includes(kw)) return;
+    }
+
+    const item = document.createElement('div');
+    item.className = `nav-item ${idx === activeIdx ? 'active' : ''}`.trim();
+
+    const hasHook = r.webhook && r.webhook.startsWith('https://');
+    const dotCls = !r.enabled ? '' : hasHook ? 'ok' : 'warn';
+    const subText = r.province ? r.province : '全国全量汇总';
+    const modeTag = r.mode === 'summary' ? '汇总' : `≤${r.maxScore || 3}星`;
+
+    item.innerHTML = `
+      <div class="nav-left">
+        <span class="dot ${dotCls}"></span>
+        <div style="min-width:0;">
+          <div class="nav-name">${r.name || '未命名群'}</div>
+          <div class="nav-sub">${subText}</div>
         </div>
       </div>
+      <span class="nav-tag">${modeTag}</span>
+    `;
+    item.onclick = () => {
+      activeIdx = idx;
+      renderSidebar();
+      renderInspector();
+    };
+    sidebarListEl.appendChild(item);
+  });
+}
 
+function renderInspector() {
+  if (rules.length === 0) {
+    inspectorEl.innerHTML =
+      '<div style="color:#64748b;padding:40px 0;text-align:center;">暂无规则，请点击左侧「+」新增群规则。</div>';
+    return;
+  }
+  if (activeIdx >= rules.length) activeIdx = 0;
+  const r = rules[activeIdx];
+
+  const webhookOk = r.webhook && r.webhook.startsWith('https://open.feishu.cn/');
+  const provTokens = (r.province || '')
+    .split(/[,，、\s]+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const pillsHtml =
+    provTokens.length > 0
+      ? provTokens.map((p) => `<span class="prov-pill">${p}</span>`).join('')
+      : '<span class="prov-pill">全国全量（不限省份）</span>';
+
+  inspectorEl.innerHTML = `
+    <div class="insp-head">
+      <div class="insp-title">
+        <input type="checkbox" data-k="enabled" ${r.enabled ? 'checked' : ''} style="width:17px;height:17px;accent-color:var(--accent);cursor:pointer;" title="启用/停用该规则">
+        <span id="inspHeaderTitle">${r.name || '未命名群'}</span>
+      </div>
+      <div class="insp-actions">
+        <button class="btn sm" id="btnTestConn">测试连接</button>
+        <button class="btn sm" id="btnDupRule">复制</button>
+        <button class="btn sm danger" id="btnDelRule">删除</button>
+      </div>
+    </div>
+
+    <div class="section-block">
+      <div class="section-title">1. 基础路由与过滤条件</div>
       <div class="grid-2">
         <div>
-          <label class="field-lbl">群名称（卡片标题）</label>
-          <input type="text" data-k="name" value="${r.name || ''}" placeholder="如：上海外卖沟通群">
+          <label class="field-lbl">群名称（展示在飞书卡片标题）</label>
+          <input type="text" data-k="name" value="${r.name || ''}" placeholder="如：上海分公司">
         </div>
         <div>
           <label class="field-lbl">推送形式</label>
@@ -99,7 +161,7 @@ function renderRules() {
           </select>
         </div>
         <div>
-          <label class="field-lbl">过滤省/直辖市（多省用逗号分隔，留空=全国）</label>
+          <label class="field-lbl">匹配省/直辖市（多省用逗号分隔，留空=全国）</label>
           <input type="text" data-k="province" value="${r.province || ''}" placeholder="如：广东,福建">
         </div>
         <div>
@@ -110,72 +172,121 @@ function renderRules() {
             <option value="1" ${Number(r.maxScore) === 1 ? 'selected' : ''}>仅 1 星</option>
           </select>
         </div>
-        <div>
-          <label class="field-lbl">飞书群机器人 Webhook URL</label>
+        <div class="full">
+          <div style="font-size:11.5px;color:var(--muted);">已识别路由标签（自动匹配门店名称与城市）：</div>
+          <div id="provPillsBox" class="pills-preview">${pillsHtml}</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="section-block">
+      <div class="section-title">2. 飞书机器人接入</div>
+      <div class="grid-2">
+        <div class="full">
+          <label class="field-lbl">
+            <span>飞书群机器人 Webhook URL</span>
+            <span id="whBadge" class="badge-inline ${webhookOk ? 'ok' : 'warn'}">${webhookOk ? '格式有效' : '待填写'}</span>
+          </label>
           <input type="text" data-k="webhook" value="${r.webhook || ''}" placeholder="https://open.feishu.cn/open-apis/bot/v2/hook/...">
         </div>
         <div>
           <label class="field-lbl">机器人签名密钥 Secret（开启签名校验时填写）</label>
-          <input type="text" data-k="secret" value="${r.secret || ''}" placeholder="选填，如 LCoPnmC6...">
+          <input type="text" data-k="secret" value="${r.secret || ''}" placeholder="选填">
+        </div>
+        <div>
+          <label class="field-lbl">无差评时是否仍发送</label>
+          <select data-k="sendIfEmpty">
+            <option value="false" ${!r.sendIfEmpty ? 'selected' : ''}>0 条时静默跳过（推荐）</option>
+            <option value="true" ${r.sendIfEmpty ? 'selected' : ''}>0 条时仍发零差评简报</option>
+          </select>
         </div>
       </div>
+    </div>
 
-      <details class="adv">
-        <summary>高级选项（群 chat_id 发 CSV 文件 / 自定义跳转链接）</summary>
-        <div class="grid-2">
-          <div>
-            <label class="field-lbl">飞书群聊 chat_id（需已配飞书应用）</label>
-            <input type="text" data-k="chatId" value="${r.chatId || ''}" placeholder="如 oc_xxxxxxxx">
-          </div>
-          <div>
-            <label class="field-lbl">卡片底部直达链接（可选）</label>
-            <input type="text" data-k="bitableUrl" value="${r.bitableUrl || ''}" placeholder="https://xxx.feishu.cn/...">
-          </div>
+    <div class="section-block" style="margin-bottom:0;">
+      <div class="section-title">3. 高级选项（可选）</div>
+      <div class="grid-2">
+        <div>
+          <label class="field-lbl">飞书群聊 chat_id（直传 CSV 文件时填写）</label>
+          <input type="text" data-k="chatId" value="${r.chatId || ''}" placeholder="oc_xxxxxxxx">
         </div>
-      </details>
-    `;
+        <div>
+          <label class="field-lbl">卡片底部直达链接（多维表格/视图 URL）</label>
+          <input type="text" data-k="bitableUrl" value="${r.bitableUrl || ''}" placeholder="https://xxx.feishu.cn/...">
+        </div>
+      </div>
+    </div>
+  `;
 
-    div.querySelectorAll('input, select').forEach((el) => {
-      const k = el.getAttribute('data-k');
-      if (!k) return;
-      el.onchange = () => {
-        rules[idx][k] = el.type === 'checkbox' ? el.checked : el.value;
-        if (k === 'name') {
-          div.querySelector('.rule-title-wrap span').textContent = `#${idx + 1} ${rules[idx].name || '未命名群'}`;
-        }
-      };
-    });
+  inspectorEl.querySelectorAll('input, select').forEach((el) => {
+    const k = el.getAttribute('data-k');
+    if (!k) return;
+    el.oninput = el.onchange = () => {
+      if (k === 'enabled') rules[activeIdx][k] = el.checked;
+      else if (k === 'sendIfEmpty') rules[activeIdx][k] = el.value === 'true';
+      else rules[activeIdx][k] = el.value;
 
-    const testBtn = div.querySelector('[data-test]');
-    testBtn.onclick = async () => {
-      testBtn.disabled = true;
-      testBtn.textContent = '发送中...';
-      try {
-        const resp = await chrome.runtime.sendMessage({
-          type: 'TEST_WEBHOOK',
-          payload: {
-            webhook: rules[idx].webhook,
-            secret: rules[idx].secret,
-            name: rules[idx].name,
-          },
-        });
-        if (!resp.ok) throw new Error(resp.error);
-        showToast(`✓「${rules[idx].name}」测试卡片发送成功`);
-      } catch (err) {
-        showToast(`✗ 发送失败：${err.message}`, true);
-      } finally {
-        testBtn.disabled = false;
-        testBtn.textContent = '测试连接';
+      markDirty(true);
+      if (k === 'name') {
+        document.getElementById('inspHeaderTitle').textContent = rules[activeIdx].name || '未命名群';
       }
+      if (k === 'province') {
+        const toks = (rules[activeIdx].province || '').split(/[,，、\s]+/).map((s) => s.trim()).filter(Boolean);
+        document.getElementById('provPillsBox').innerHTML =
+          toks.length > 0 ? toks.map((p) => `<span class="prov-pill">${p}</span>`).join('') : '<span class="prov-pill">全国全量（不限省份）</span>';
+      }
+      if (k === 'webhook') {
+        const ok = rules[activeIdx].webhook && rules[activeIdx].webhook.startsWith('https://open.feishu.cn/');
+        const b = document.getElementById('whBadge');
+        b.className = `badge-inline ${ok ? 'ok' : 'warn'}`;
+        b.textContent = ok ? '格式有效' : '待填写';
+      }
+      renderSidebar();
     };
-
-    div.querySelector('[data-del]').onclick = () => {
-      rules.splice(idx, 1);
-      renderRules();
-      showToast('已移除该规则（记得点右上角保存）');
-    };
-    rulesContainer.appendChild(div);
   });
+
+  document.getElementById('btnTestConn').onclick = async () => {
+    const btn = document.getElementById('btnTestConn');
+    btn.disabled = true;
+    btn.textContent = '发送中...';
+    try {
+      const resp = await chrome.runtime.sendMessage({
+        type: 'TEST_WEBHOOK',
+        payload: {
+          webhook: rules[activeIdx].webhook,
+          secret: rules[activeIdx].secret,
+          name: rules[activeIdx].name,
+        },
+      });
+      if (!resp.ok) throw new Error(resp.error);
+      showToast(`✓「${rules[activeIdx].name}」测试卡片发送成功`);
+    } catch (err) {
+      showToast(`✗ 发送失败：${err.message}`, true);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = '测试连接';
+    }
+  };
+
+  document.getElementById('btnDupRule').onclick = () => {
+    const copy = JSON.parse(JSON.stringify(rules[activeIdx]));
+    copy.name = `${copy.name} (副本)`;
+    rules.splice(activeIdx + 1, 0, copy);
+    activeIdx += 1;
+    markDirty(true);
+    renderSidebar();
+    renderInspector();
+    showToast('已复制规则');
+  };
+
+  document.getElementById('btnDelRule').onclick = () => {
+    rules.splice(activeIdx, 1);
+    if (activeIdx >= rules.length) activeIdx = Math.max(0, rules.length - 1);
+    markDirty(true);
+    renderSidebar();
+    renderInspector();
+    showToast('已移除规则（记得点右上角保存）');
+  };
 }
 
 function getBitableObj() {
@@ -196,7 +307,7 @@ function getScheduleObj() {
 
 async function loadConfig() {
   const data = await chrome.storage.local.get(['rules', 'bitable', 'schedule']);
-  rules = Array.isArray(data.rules) && data.rules.length > 0 ? data.rules : DEFAULT_RULES;
+  rules = Array.isArray(data.rules) && data.rules.length > 0 ? data.rules : JSON.parse(JSON.stringify(DEFAULT_RULES));
   const bt = data.bitable || {};
   document.getElementById('btAppId').value = bt.appId || '';
   document.getElementById('btAppSecret').value = bt.appSecret || '';
@@ -206,37 +317,46 @@ async function loadConfig() {
   const sc = data.schedule || {};
   schedEnabledEl.checked = !!sc.enabled;
   schedTimeEl.value = sc.time || '09:00';
-  renderRules();
+  markDirty(false);
+  renderSidebar();
+  renderInspector();
 }
 
-btnAddRule.onclick = () => {
-  rules.push({
-    name: '新省份群',
-    enabled: true,
-    mode: 'detail',
-    province: '',
-    maxScore: 3,
-    webhook: '',
-    secret: '',
-    chatId: '',
-    bitableUrl: '',
-    sendIfEmpty: false,
-  });
-  renderRules();
+searchInputEl.oninput = () => {
+  searchTerm = searchInputEl.value;
+  renderSidebar();
 };
+
+btnAddRule.onclick = () => {
+  rules.push(mkRule('新区域群', ''));
+  activeIdx = rules.length - 1;
+  markDirty(true);
+  renderSidebar();
+  renderInspector();
+};
+
+[schedEnabledEl, schedTimeEl, document.getElementById('btAppId'), document.getElementById('btAppSecret')].forEach(
+  (el) => {
+    el.onchange = () => markDirty(true);
+  }
+);
 
 btnSave.onclick = async () => {
   const schedule = getScheduleObj();
-  await chrome.storage.local.set({ rules, bitable: getBitableObj(), schedule });
+  await chrome.storage.local.set({ rules, bitable: getBitableObj(), schedule, rulesVersion: 2 });
   await chrome.runtime.sendMessage({ type: 'SYNC_SCHEDULE', payload: schedule });
-  showToast('✓ 全部配置与定时任务设置已保存');
+  markDirty(false);
+  showToast('✓ 全部配置与定时任务已保存');
 };
 
 btnResetDefault.onclick = async () => {
   rules = JSON.parse(JSON.stringify(DEFAULT_RULES));
-  await chrome.storage.local.set({ rules });
-  renderRules();
-  showToast('✓ 已重置为默认规则（≤3星 + 全国/上海测试群）');
+  activeIdx = 0;
+  await chrome.storage.local.set({ rules, rulesVersion: 2 });
+  markDirty(false);
+  renderSidebar();
+  renderInspector();
+  showToast('✓ 已重置为 14 区域标准模板');
 };
 
 btnExport.onclick = () => {
@@ -258,10 +378,12 @@ importFile.onchange = async (e) => {
   try {
     const parsed = JSON.parse(await file.text());
     if (Array.isArray(parsed.rules)) rules = parsed.rules;
+    activeIdx = 0;
     await chrome.storage.local.set({
       rules,
       bitable: parsed.bitable || getBitableObj(),
       schedule: parsed.schedule || getScheduleObj(),
+      rulesVersion: 2,
     });
     await loadConfig();
     showToast('✓ 配置导入成功');
