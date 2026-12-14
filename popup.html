@@ -233,10 +233,29 @@
   .chip.mode { background: var(--accent-soft); color: var(--accent); }
   .rule-right {
     display: flex;
-    flex-direction: column;
-    align-items: flex-end;
+    align-items: center;
+    gap: 6px;
     flex-shrink: 0;
   }
+  .mini-img-btn {
+    height: 24px;
+    padding: 0 7px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--accent);
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+  }
+  .mini-img-btn:hover:not(:disabled) {
+    background: var(--accent-soft);
+    border-color: rgba(23, 85, 127, 0.3);
+  }
+  .mini-img-btn:disabled { opacity: 0.4; cursor: not-allowed; }
   .cnt-badge {
     font-size: 12px;
     font-weight: 650;

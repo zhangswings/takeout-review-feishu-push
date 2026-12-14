@@ -145,6 +145,208 @@ function matchRuleItems(rule, items) {
   });
 }
 
+function wrapTextLines(ctx, text, maxWidth, maxLines = 4) {
+  const chars = Array.from(String(text || '').replace(/\r?\n/g, ' '));
+  const lines = [];
+  let line = '';
+  for (const ch of chars) {
+    const test = line + ch;
+    if (ctx.measureText(test).width > maxWidth && line.length > 0) {
+      lines.push(line);
+      line = ch;
+      if (lines.length >= maxLines) break;
+    } else {
+      line = test;
+    }
+  }
+  if (line && lines.length < maxLines) lines.push(line);
+  if (lines.length === maxLines && chars.join('').length > lines.join('').length) {
+    lines[maxLines - 1] = lines[maxLines - 1].slice(0, -1) + '…';
+  }
+  return lines.length > 0 ? lines : ['—'];
+}
+
+async function renderTablePngBlob(rule, dateStr, items) {
+  const scale = 2;
+  const W = 980;
+  const padX = 24;
+  const headerH = 86;
+  const theadH = 38;
+  const footerH = 34;
+
+  // 预计算每行高度
+  const tmpCanvas = document.createElement('canvas');
+  const tctx = tmpCanvas.getContext('2d');
+  tctx.font = '13px -apple-system, "PingFang SC", sans-serif';
+
+  const cols = [
+    { title: '#', x: padX, w: 42 },
+    { title: '平台', x: padX + 42, w: 96 },
+    { title: '关联门店', x: padX + 138, w: 290 },
+    { title: '评分', x: padX + 428, w: 66 },
+    { title: '评价内容', x: padX + 494, w: W - padX * 2 - 494 },
+  ];
+
+  const sorted = [...items].sort((a, b) => Number(a.score) - Number(b.score));
+  const rowMetas = sorted.map((it, idx) => {
+    const shopLines = wrapTextLines(tctx, it.shopName, cols[2].w - 16, 2);
+    const contentLines = wrapTextLines(tctx, it.content || '（无文字评价）', cols[4].w - 16, 3);
+    const maxL = Math.max(shopLines.length, contentLines.length, 1);
+    const rowH = Math.max(36, maxL * 20 + 16);
+    return { it, idx: idx + 1, shopLines, contentLines, rowH };
+  });
+
+  const totalRowsH = rowMetas.reduce((acc, r) => acc + r.rowH, 0);
+  const H = headerH + theadH + totalRowsH + footerH + 16;
+
+  const canvas = document.createElement('canvas');
+  canvas.width = W * scale;
+  canvas.height = H * scale;
+  const ctx = canvas.getContext('2d');
+  ctx.scale(scale, scale);
+
+  // 背景
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, W, H);
+
+  // 顶部深蓝渐变横幅
+  const grad = ctx.createLinearGradient(0, 0, W, headerH);
+  grad.addColorStop(0, '#10253A');
+  grad.addColorStop(1, '#17557F');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, W, headerH);
+
+  let s1 = 0, s2 = 0, s3 = 0;
+  const platMap = {};
+  for (const it of sorted) {
+    const sc = Number(it.score);
+    if (sc === 1) s1++;
+    else if (sc === 2) s2++;
+    else if (sc === 3) s3++;
+    platMap[it.platform] = (platMap[it.platform] || 0) + 1;
+  }
+  const platStr = Object.entries(platMap).map(([k, v]) => `${k} ${v}`).join(' · ');
+
+  ctx.fillStyle = '#ffffff';
+  ctx.font = 'bold 20px -apple-system, "PingFang SC", sans-serif';
+  ctx.fillText(`${rule.name}｜${dateStr} 外卖差评明细（共 ${sorted.length} 条）`, padX, 36);
+
+  ctx.fillStyle = 'rgba(255,255,255,0.84)';
+  ctx.font = '13px -apple-system, "PingFang SC", sans-serif';
+  ctx.fillText(`评分分布：1分 ${s1} · 2分 ${s2} · 3分 ${s3}    ｜    平台分布：${platStr || '暂无'}`, padX, 64);
+
+  // 表头
+  let y = headerH;
+  ctx.fillStyle = '#f1f5f9';
+  ctx.fillRect(0, y, W, theadH);
+  ctx.strokeStyle = '#cbd5e1';
+  ctx.beginPath();
+  ctx.moveTo(0, y + theadH);
+  ctx.lineTo(W, y + theadH);
+  ctx.stroke();
+
+  ctx.fillStyle = '#334155';
+  ctx.font = 'bold 13px -apple-system, "PingFang SC", sans-serif';
+  for (const c of cols) {
+    ctx.fillText(c.title, c.x + 8, y + 24);
+  }
+  y += theadH;
+
+  // 数据行
+  for (let i = 0; i < rowMetas.length; i++) {
+    const { it, idx, shopLines, contentLines, rowH } = rowMetas[i];
+    ctx.fillStyle = i % 2 === 1 ? '#f8fafc' : '#ffffff';
+    ctx.fillRect(0, y, W, rowH);
+
+    // 序号
+    ctx.fillStyle = '#64748b';
+    ctx.font = '12.5px -apple-system, "PingFang SC", sans-serif';
+    ctx.fillText(String(idx), cols[0].x + 8, y + 23);
+
+    // 平台标签
+    const pText = String(it.platform || '其他');
+    let pBg = '#e2e8f0';
+    let pFg = '#334155';
+    if (pText.includes('美团') || pText.includes('拼好饭')) {
+      pBg = '#fef3c7';
+      pFg = '#92400e';
+    } else if (pText.includes('淘宝') || pText.includes('饿了么')) {
+      pBg = '#dbeafe';
+      pFg = '#1e40af';
+    } else if (pText.includes('京东')) {
+      pBg = '#fee2e2';
+      pFg = '#991b1b';
+    }
+    ctx.fillStyle = pBg;
+    ctx.beginPath();
+    ctx.roundRect(cols[1].x + 6, y + 9, 80, 22, 6);
+    ctx.fill();
+    ctx.fillStyle = pFg;
+    ctx.font = 'bold 11.5px -apple-system, "PingFang SC", sans-serif';
+    ctx.fillText(pText.slice(0, 5), cols[1].x + 14, y + 24);
+
+    // 门店名
+    ctx.fillStyle = '#0f172a';
+    ctx.font = '13px -apple-system, "PingFang SC", sans-serif';
+    shopLines.forEach((ln, li) => {
+      ctx.fillText(ln, cols[2].x + 8, y + 23 + li * 20);
+    });
+
+    // 评分徽标
+    const sc = Number(it.score);
+    ctx.fillStyle = sc === 1 ? '#fee2e2' : sc === 2 ? '#ffedd5' : '#f1f5f9';
+    ctx.beginPath();
+    ctx.roundRect(cols[3].x + 6, y + 9, 46, 22, 6);
+    ctx.fill();
+    ctx.fillStyle = sc === 1 ? '#b91c1c' : sc === 2 ? '#c2410c' : '#475569';
+    ctx.font = 'bold 12px -apple-system, "PingFang SC", sans-serif';
+    ctx.fillText(`${sc}分`, cols[3].x + 15, y + 24);
+
+    // 评价内容
+    ctx.fillStyle = '#334155';
+    ctx.font = '13px -apple-system, "PingFang SC", sans-serif';
+    contentLines.forEach((ln, li) => {
+      ctx.fillText(ln, cols[4].x + 8, y + 23 + li * 20);
+    });
+
+    // 底部分割线
+    ctx.strokeStyle = '#e2e8f0';
+    ctx.beginPath();
+    ctx.moveTo(0, y + rowH);
+    ctx.lineTo(W, y + rowH);
+    ctx.stroke();
+
+    y += rowH;
+  }
+
+  // 页脚
+  ctx.fillStyle = '#94a3b8';
+  ctx.font = '11.5px -apple-system, "PingFang SC", sans-serif';
+  ctx.fillText(`外卖差评飞书推送助手 · 生成日期 ${dateStr}`, padX, H - 14);
+
+  return new Promise((resolve) => canvas.toBlob((blob) => resolve(blob), 'image/png'));
+}
+
+async function copyOrDownloadRuleImage(rule) {
+  const matched = matchRuleItems(rule, cachedItems);
+  if (matched.length === 0) {
+    setBanner(`「${rule.name}」今日无匹配差评，无需生成图片`, 'err');
+    return;
+  }
+  setBanner(`正在渲染「${rule.name}」高清表格图（${matched.length} 条）...`, 'loading');
+  const blob = await renderTablePngBlob(rule, dateInput.value, matched);
+  try {
+    await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+    setBanner(`✓ 已复制「${rule.name}」高清表格图，去飞书群 Ctrl/Cmd+V 粘贴即可`, 'ok');
+  } catch (err) {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `${dateInput.value}_${rule.name}_差评(${matched.length}条).png`;
+    a.click();
+    setBanner(`已下载「${rule.name}」高清表格 PNG 图片`, 'ok');
+  }
+}
+
 function renderRules() {
   rulesListEl.innerHTML = '';
   const enabledRules = rules.filter((r) => r.enabled);
@@ -168,6 +370,7 @@ function renderRules() {
     let rightHtml = '';
     if (matchedCnt !== null) {
       const badgeCls = matchedCnt > 0 ? 'cnt-badge has' : 'cnt-badge ok';
+      rightHtml += `<button class="mini-img-btn" data-img="${idx}" ${matchedCnt === 0 ? 'disabled' : ''} title="生成高清表格图并复制到剪贴板">🖼️ 复制图</button>`;
       rightHtml += `<span class="${badgeCls}">${matchedCnt} 条</span>`;
     } else {
       rightHtml += `<span class="cnt-badge">${r.enabled ? '待拉取' : '已停用'}</span>`;
@@ -196,6 +399,11 @@ function renderRules() {
       </div>
       <div class="rule-right">${rightHtml}</div>
     `;
+
+    const imgBtn = row.querySelector('[data-img]');
+    if (imgBtn) {
+      imgBtn.onclick = () => copyOrDownloadRuleImage(r);
+    }
 
     const cb = row.querySelector('input[type="checkbox"]');
     cb.onchange = () => {
