@@ -182,4 +182,11 @@ await test('normalizeItem: 真实美团响应 JSON（commentTypeStr / wmPoiType 
   assert.equal(tbItem.score, 1);
 });
 
+await test('handleFetchComments: 拒绝拉取今日以后的未来日期', async () => {
+  await assert.rejects(
+    () => sandbox.handleFetchComments({ dateStr: '2099-12-31', forceRefresh: false }),
+    /不能拉取今日以后的评价数据/
+  );
+});
+
 console.log(`\nALL ${passed} TESTS PASSED`);

@@ -351,6 +351,12 @@ function waitForTabComplete(tabId, timeoutMs = 15000) {
 }
 
 async function handleFetchComments({ dateStr, forceRefresh }) {
+  const now = new Date();
+  const pad = (n) => String(n).padStart(2, '0');
+  const todayStr = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+  if (!dateStr || dateStr > todayStr) {
+    throw new Error('不能拉取今日以后的评价数据');
+  }
   const cacheKey = `cache_v2_${dateStr}`;
   if (!forceRefresh) {
     const cached = await chrome.storage.local.get([cacheKey]);

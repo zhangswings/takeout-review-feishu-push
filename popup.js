@@ -435,6 +435,18 @@ async function checkLocalCacheForDate(dateStr) {
   kpiStripEl.style.display = 'none';
   provSummaryHintEl.textContent = '';
 
+  const todayStr = formatOffsetDate(0);
+  if (dateStr > todayStr) {
+    cacheHintEl.textContent = '日期超出范围';
+    setBanner('不能选择今日以后的日期', 'err');
+    renderRules();
+    btnMainAction.disabled = true;
+    btnForceFetch.disabled = true;
+    btnExportCsv.disabled = true;
+    return;
+  }
+  btnForceFetch.disabled = false;
+
   const cacheKey = `cache_v2_${dateStr}`;
   const stored = await chrome.storage.local.get([cacheKey]);
   if (Array.isArray(stored[cacheKey])) {
@@ -498,6 +510,10 @@ btnCopyRaw.onclick = async () => {
 };
 
 async function runFetch(forceRefresh) {
+  if (dateInput.value > formatOffsetDate(0)) {
+    setBanner('不能拉取今日以后的评价数据', 'err');
+    return;
+  }
   try {
     btnMainAction.disabled = true;
     btnForceFetch.disabled = true;
@@ -622,6 +638,7 @@ dateInput.onchange = () => {
 };
 
 async function init() {
+  dateInput.max = formatOffsetDate(0);
   dateInput.value = formatOffsetDate(-1);
   syncDatePills();
   let stored = await chrome.storage.local.get(['rules']);
