@@ -457,6 +457,32 @@ function waitForTabComplete(tabId, timeoutMs = 15000) {
   });
 }
 
+const MEITUAN_COMMENT_URL = 'https://pos.meituan.com/web/operation/comment-detail#/rms-takeout/comment-detail';
+
+function isMeituanAuthError(err, currentUrl = '') {
+  const url = String(currentUrl || '').toLowerCase();
+  if (url && (!url.includes('pos.meituan.com') || url.includes('login') || url.includes('passport'))) {
+    return true;
+  }
+  const msg = String(err?.message || err || '').toLowerCase();
+  return /401|403|json解析|接口返回异常|登录|失效|过期|未授权|token|cookie|unauthorized/.test(msg);
+}
+
+async function openOrFocusMeituanPage(existingTabId = null) {
+  if (existingTabId !== null) {
+    try {
+      const tab = await chrome.tabs.update(existingTabId, { active: true });
+      if (tab?.windowId) {
+        await chrome.windows.update(tab.windowId, { focused: true }).catch(() => {});
+      }
+      return;
+    } catch {
+      // fall through to create a new tab
+    }
+  }
+  await chrome.tabs.create({ url: MEITUAN_COMMENT_URL, active: true });
+}
+
 async function handleFetchComments({ dateStr, forceRefresh }) {
   const now = new Date();
   const pad = (n) => String(n).padStart(2, '0');
@@ -485,12 +511,19 @@ async function handleFetchComments({ dateStr, forceRefresh }) {
     if (!targetTab) {
       // 2. 若未打开美团标签页，则静默在后台新建一个，拉完自动关闭
       const created = await chrome.tabs.create({
-        url: 'https://pos.meituan.com/web/operation/comment-detail#/rms-takeout/comment-detail',
+        url: MEITUAN_COMMENT_URL,
         active: false,
       });
       tempTabId = created.id;
       await waitForTabComplete(tempTabId);
-      targetTab = created;
+      targetTab = await chrome.tabs.get(tempTabId);
+    }
+
+    if (isMeituanAuthError(null, targetTab?.url)) {
+      const keepId = tempTabId ?? targetTab?.id ?? null;
+      tempTabId = null;
+      await openOrFocusMeituanPage(keepId);
+      throw new Error('美团登录态已失效，已自动打开美团管家页面，请登录后重试');
     }
 
     const [{ result }] = await chrome.scripting.executeScript({
@@ -507,6 +540,23 @@ async function handleFetchComments({ dateStr, forceRefresh }) {
       lastFirstRaw: rawItems[0] || null,
     });
     return { items, fromCache: false, firstRaw: rawItems[0] || null };
+  } catch (err) {
+    let latestUrl = targetTab?.url || '';
+    if (targetTab?.id) {
+      try {
+        const latest = await chrome.tabs.get(targetTab.id);
+        latestUrl = latest?.url || latestUrl;
+      } catch {
+        // ignore
+      }
+    }
+    if (isMeituanAuthError(err, latestUrl)) {
+      const keepId = tempTabId ?? targetTab?.id ?? null;
+      tempTabId = null;
+      await openOrFocusMeituanPage(keepId);
+      throw new Error(`美团登录态异常或未登录，已自动打开美团管家外卖版页面，请登录后再试（${err.message}）`);
+    }
+    throw err;
   } finally {
     if (tempTabId !== null) {
       chrome.tabs.remove(tempTabId).catch(() => {});

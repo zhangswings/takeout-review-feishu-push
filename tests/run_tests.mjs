@@ -233,4 +233,12 @@ await test('obfuscateCreds + decodeBuiltinCreds: 混淆凭证可正确还原且�
   assert.equal(manual.appSecret, 'sec_manual');
 });
 
+await test('isMeituanAuthError: 识别登录跳转 URL 与 401/JSON解析/失效异常', () => {
+  assert.equal(sandbox.isMeituanAuthError(null, 'https://epassport.meituan.com/account/login'), true);
+  assert.equal(sandbox.isMeituanAuthError(null, 'https://pos.meituan.com/web/operation/comment-detail'), false);
+  assert.equal(sandbox.isMeituanAuthError(new Error('HTTP 401'), ''), true);
+  assert.equal(sandbox.isMeituanAuthError(new Error('JSON解析失败'), ''), true);
+  assert.equal(sandbox.isMeituanAuthError(new Error('网络错误'), ''), false);
+});
+
 console.log(`\nALL ${passed} TESTS PASSED`);
