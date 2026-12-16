@@ -644,7 +644,11 @@ async function runPush() {
 
     renderRules();
     if (errCnt > 0) {
-      setBanner(`推送完成：成功 ${sentCnt} 个群，失败 ${errCnt} 个群`, 'err');
+      const firstErr = resp.data.results.find((r) => r.status === 'error')?.error || '';
+      setBanner(
+        `推送完成：成功 ${sentCnt} 个群，失败 ${errCnt} 个群${firstErr ? `（${firstErr}）` : ''}`,
+        'err'
+      );
     } else if (sentCnt === 0) {
       setBanner(
         `未发送任何群（${disabledCnt} 个未启用/缺Webhook，${emptyCnt} 个无匹配差评），请检查「⚙️ 配置」`,
