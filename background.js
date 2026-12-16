@@ -1114,14 +1114,6 @@ function buildDetailCardsWithTable(rule, dateStr, matchedItems, { imgKey = '' } 
     const elements = [];
     if (idx === 0) {
       elements.push({ tag: 'markdown', content: summaryMarkdown });
-      if (imgKey) {
-        elements.push({
-          tag: 'img',
-          img_key: imgKey,
-          preview: true,
-          alt: { tag: 'plain_text', content: `${rule.name}｜${dateStr} 外卖差评汇总长图` },
-        });
-      }
     } else {
       elements.push({
         tag: 'markdown',
@@ -1155,6 +1147,15 @@ function buildDetailCardsWithTable(rule, dateStr, matchedItems, { imgKey = '' } 
             comment_images: imgs.length > 0 ? `[${imgs.length}张图]` : '-',
           };
         }),
+      });
+    }
+
+    if (imgKey && idx === totalChunks - 1) {
+      elements.push({
+        tag: 'img',
+        img_key: imgKey,
+        preview: true,
+        alt: { tag: 'plain_text', content: `${rule.name}｜${dateStr} 外卖差评明细长图` },
       });
     }
 
