@@ -1065,17 +1065,22 @@ async function createIsolatedSheetForRule(token, rule, dateStr, matchedItems) {
   return sheetUrl;
 }
 
-async function toSquareThumbnailBlob(blob, size = 240) {
+async function toSquareThumbnailBlob(blob, size = 480) {
   if (typeof OffscreenCanvas === 'undefined' || typeof createImageBitmap === 'undefined') {
     return blob;
   }
   const bmp = await createImageBitmap(blob);
-  const side = Math.min(bmp.width, bmp.height);
-  const sx = Math.floor((bmp.width - side) / 2);
-  const sy = Math.floor((bmp.height - side) / 2);
+  const scale = Math.min(size / bmp.width, size / bmp.height);
+  const dw = Math.max(1, Math.round(bmp.width * scale));
+  const dh = Math.max(1, Math.round(bmp.height * scale));
+  const dx = Math.floor((size - dw) / 2);
+  const dy = Math.floor((size - dh) / 2);
+
   const canvas = new OffscreenCanvas(size, size);
   const ctx = canvas.getContext('2d');
-  ctx.drawImage(bmp, sx, sy, side, side, 0, 0, size, size);
+  ctx.fillStyle = '#f8fafc';
+  ctx.fillRect(0, 0, size, size);
+  ctx.drawImage(bmp, 0, 0, bmp.width, bmp.height, dx, dy, dw, dh);
   bmp.close();
   return await canvas.convertToBlob({ type: 'image/png' });
 }
@@ -1097,7 +1102,7 @@ async function uploadReviewThumbnails(token, items) {
         const resp = await fetch(url);
         if (!resp.ok) return;
         const rawBlob = await resp.blob();
-        const sqBlob = await toSquareThumbnailBlob(rawBlob, 240);
+        const sqBlob = await toSquareThumbnailBlob(rawBlob, 480);
         const key = await uploadImageToFeishu(token, sqBlob, `review_thumb_${idx}.png`);
         urlToKey[url] = key;
       } catch {
