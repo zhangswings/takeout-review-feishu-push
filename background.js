@@ -1174,7 +1174,7 @@ function buildDetailCardsWithTable(rule, dateStr, matchedItems, { imgKey = '', i
               tag: 'img',
               img_key: thumbKey,
               preview: true,
-              custom_width: 24,
+              custom_width: 16,
               alt: { tag: 'plain_text', content: '评价图片' },
             });
             if (imgs.length > 1) {
