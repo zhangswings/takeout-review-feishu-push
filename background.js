@@ -759,7 +759,12 @@ async function runWithConcurrency(items, limit, worker) {
   return results;
 }
 
-async function renderDetailTablePngBlob(rule, dateStr, items) {
+async function renderDetailTablePngBlob(
+  rule,
+  dateStr,
+  items,
+  { pageIndex = 0, totalPages = 1, totalAllCount = items.length } = {}
+) {
   if (typeof OffscreenCanvas === 'undefined') {
     throw new Error('当前环境不支持 OffscreenCanvas');
   }
@@ -850,7 +855,11 @@ async function renderDetailTablePngBlob(rule, dateStr, items) {
 
   ctx.fillStyle = '#ffffff';
   ctx.font = 'bold 20px -apple-system, "PingFang SC", sans-serif';
-  ctx.fillText(`${rule.name}｜${dateStr} 外卖差评明细（共 ${sortedAll.length} 条）`, padX, 36);
+  const titleText =
+    totalPages > 1
+      ? `${rule.name}｜${dateStr} 外卖差评明细（第 ${pageIndex + 1}/${totalPages} 图 · 本图 ${sorted.length} 条 / 全量 ${totalAllCount} 条）`
+      : `${rule.name}｜${dateStr} 外卖差评明细（共 ${sortedAll.length} 条）`;
+  ctx.fillText(titleText, padX, 36);
 
   ctx.fillStyle = 'rgba(255,255,255,0.86)';
   ctx.font = '12.5px -apple-system, "PingFang SC", sans-serif';
@@ -1140,7 +1149,7 @@ function estimateRowThumbSize(shopText, contentText) {
   return Math.min(72, Math.max(20, lines * 20));
 }
 
-function buildDetailCardsWithTable(rule, dateStr, matchedItems, { imgKey = '', itemImgKeys = {} } = {}) {
+function buildSummaryStatsMarkdown(rule, matchedItems) {
   let s1 = 0;
   let s2 = 0;
   let s3 = 0;
@@ -1173,11 +1182,64 @@ function buildDetailCardsWithTable(rule, dateStr, matchedItems, { imgKey = '', i
     .join('\n');
 
   const scopeText = rule.province ? `${rule.province}` : '全国全量';
-  const summaryMarkdown =
+  return (
     `**统计范围**：${scopeText} ｜ **星级**：≤ ${rule.maxScore} 星\n` +
     `**差评总数**：**${matchedItems.length}** 条（1分 **${s1}** · 2分 **${s2}** · 3分 **${s3}**）\n` +
     `**平台分布**：${platLine}` +
-    (topShops ? `\n**差评较多门店 TOP5**：\n${topShops}` : '');
+    (topShops ? `\n**差评较多门店 TOP5**：\n${topShops}` : '')
+  );
+}
+
+function buildSingleCardWithPagedImages(rule, dateStr, matchedItems, imgKeys = []) {
+  const summaryMarkdown = buildSummaryStatsMarkdown(rule, matchedItems);
+  const targetUrl = rule._generatedSheetUrl || rule.bitableUrl;
+  const elements = [{ tag: 'markdown', content: summaryMarkdown }];
+
+  imgKeys.forEach((key, idx) => {
+    if (!key) return;
+    if (imgKeys.length > 1) {
+      elements.push({
+        tag: 'markdown',
+        content: `**📋 明细长图 (${idx + 1}/${imgKeys.length})**`,
+      });
+    }
+    elements.push({
+      tag: 'img',
+      img_key: key,
+      preview: true,
+      alt: { tag: 'plain_text', content: `${rule.name}｜${dateStr} 明细长图 (${idx + 1}/${imgKeys.length})` },
+    });
+  });
+
+  if (targetUrl) {
+    elements.push({
+      tag: 'button',
+      text: { tag: 'plain_text', content: '打开完整差评明细表' },
+      type: 'primary',
+      behaviors: [{ type: 'open_url', default_url: targetUrl }],
+    });
+  }
+
+  return [
+    {
+      msg_type: 'interactive',
+      card: {
+        schema: '2.0',
+        header: {
+          template: matchedItems.length > 0 ? 'red' : 'green',
+          title: {
+            tag: 'plain_text',
+            content: `📢 ${rule.name}｜${dateStr} 外卖差评汇总与明细（${matchedItems.length}条）`,
+          },
+        },
+        body: { elements },
+      },
+    },
+  ];
+}
+
+function buildDetailCardsWithTable(rule, dateStr, matchedItems, { imgKey = '', itemImgKeys = {} } = {}) {
+  const summaryMarkdown = buildSummaryStatsMarkdown(rule, matchedItems);
 
   const targetUrl = rule._generatedSheetUrl || rule.bitableUrl;
   const hasAnyImages =
@@ -1576,28 +1638,53 @@ async function handlePushAll({ dateStr, items, createIsolatedSheets, selectedInd
       }
     }
 
-    let imgKey = '';
-    let itemImgKeys = {};
-    if (rule.mode !== 'summary' && matched.length > 0 && tenantToken) {
-      try {
-        itemImgKeys = await uploadReviewThumbnails(tenantToken, matched);
-      } catch (err) {
-        console.warn(`[外卖差评推送] ${rule.name} 评价缩略图上传失败:`, err);
-      }
-      if (typeof OffscreenCanvas !== 'undefined') {
-        try {
-          const pngBlob = await renderDetailTablePngBlob(rule, dateStr, matched);
-          imgKey = await uploadImageToFeishu(tenantToken, pngBlob, `${dateStr}_${rule.name}.png`);
-        } catch (err) {
-          console.warn(`[外卖差评推送] ${rule.name} 长图生成/上传失败:`, err);
+    let cards;
+    if (rule.mode === 'summary') {
+      cards = [buildSummaryTableCard(ruleWithLink, dateStr, matched)];
+    } else if (rule.mode === 'image_only') {
+      const imgKeys = [];
+      if (matched.length > 0 && tenantToken && typeof OffscreenCanvas !== 'undefined') {
+        const CHUNK_SIZE = 100;
+        const totalPages = Math.ceil(matched.length / CHUNK_SIZE);
+        for (let p = 0; p < totalPages; p++) {
+          try {
+            const slice = matched.slice(p * CHUNK_SIZE, (p + 1) * CHUNK_SIZE);
+            const pngBlob = await renderDetailTablePngBlob(rule, dateStr, slice, {
+              pageIndex: p,
+              totalPages,
+              totalAllCount: matched.length,
+            });
+            const k = await uploadImageToFeishu(tenantToken, pngBlob, `${dateStr}_${rule.name}_p${p + 1}.png`);
+            imgKeys.push(k);
+          } catch (err) {
+            console.warn(`[外卖差评推送] ${rule.name} 第 ${p + 1} 段长图失败:`, err);
+          }
         }
       }
+      cards =
+        imgKeys.length > 0
+          ? buildSingleCardWithPagedImages(ruleWithLink, dateStr, matched, imgKeys)
+          : [buildSummaryTableCard(ruleWithLink, dateStr, matched)];
+    } else {
+      let imgKey = '';
+      let itemImgKeys = {};
+      if (matched.length > 0 && tenantToken) {
+        try {
+          itemImgKeys = await uploadReviewThumbnails(tenantToken, matched);
+        } catch (err) {
+          console.warn(`[外卖差评推送] ${rule.name} 评价缩略图上传失败:`, err);
+        }
+        if (typeof OffscreenCanvas !== 'undefined') {
+          try {
+            const pngBlob = await renderDetailTablePngBlob(rule, dateStr, matched);
+            imgKey = await uploadImageToFeishu(tenantToken, pngBlob, `${dateStr}_${rule.name}.png`);
+          } catch (err) {
+            console.warn(`[外卖差评推送] ${rule.name} 长图生成/上传失败:`, err);
+          }
+        }
+      }
+      cards = buildDetailCardsWithTable(ruleWithLink, dateStr, matched, { imgKey, itemImgKeys });
     }
-
-    const cards =
-      rule.mode === 'summary'
-        ? [buildSummaryTableCard(ruleWithLink, dateStr, matched)]
-        : buildDetailCardsWithTable(ruleWithLink, dateStr, matched, { imgKey, itemImgKeys });
 
     try {
       for (const card of cards) {

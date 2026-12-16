@@ -93,7 +93,7 @@ function renderSidebar() {
     const hasHook = r.webhook && r.webhook.startsWith('https://');
     const dotCls = !r.enabled ? '' : hasHook ? 'ok' : 'warn';
     const subText = r.province ? r.province : '全国全量汇总';
-    const modeTag = r.mode === 'summary' ? '汇总' : `≤${r.maxScore || 3}星`;
+    const modeTag = r.mode === 'summary' ? '汇总' : r.mode === 'image_only' ? '单卡长图' : `≤${r.maxScore || 3}星`;
 
     item.innerHTML = `
       <div class="nav-left">
@@ -164,7 +164,8 @@ function renderInspector() {
         <div>
           <label class="field-lbl">推送形式</label>
           <select data-k="mode">
-            <option value="detail" ${r.mode === 'detail' ? 'selected' : ''}>汇总 + 原生表格明细（自动分页）</option>
+            <option value="detail" ${r.mode === 'detail' ? 'selected' : ''}>汇总 + 列表明细（含行内小图）</option>
+            <option value="image_only" ${r.mode === 'image_only' ? 'selected' : ''}>单卡分段长图（每100条1图，全量1张卡）</option>
             <option value="summary" ${r.mode === 'summary' ? 'selected' : ''}>全国/全量分省汇总统计表</option>
           </select>
         </div>

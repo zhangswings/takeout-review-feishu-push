@@ -438,7 +438,7 @@ function renderRules() {
     const row = document.createElement('div');
     row.className = 'rule-row';
     const checked = selectedIndices.has(idx);
-    const modeLabel = r.mode === 'summary' ? '汇总卡片' : '明细表格';
+    const modeLabel = r.mode === 'summary' ? '汇总卡片' : r.mode === 'image_only' ? '单卡长图' : '明细表格';
     const provLabel = r.province || '全国';
     const scoreLabel = `≤${r.maxScore || 3}星`;
 

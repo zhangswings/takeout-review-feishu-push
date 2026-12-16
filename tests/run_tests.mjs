@@ -293,4 +293,24 @@ await test('estimateRowThumbSize: 按门店/评价最高行数动态缩放缩略
   );
 });
 
+await test('buildSingleCardWithPagedImages: 288条全量仅输出1张卡片并内嵌3张分段长图且小于28KB', () => {
+  const items288 = Array.from({ length: 288 }, (_, i) => ({
+    platform: '淘宝闪购',
+    score: (i % 3) + 1,
+    shopDisplay: `${1000 + i} 门店${i}`,
+    content: '测试差评内容',
+    images: [],
+  }));
+  const cards = sandbox.buildSingleCardWithPagedImages(
+    { name: '全国外卖差评(单卡分段长图)', province: '', maxScore: 3 },
+    '2026-12-15',
+    items288,
+    ['img_v3_p1', 'img_v3_p2', 'img_v3_p3']
+  );
+  assert.equal(cards.length, 1);
+  const imgs = cards[0].card.body.elements.filter((e) => e.tag === 'img');
+  assert.equal(imgs.length, 3);
+  assert.ok(Buffer.byteLength(JSON.stringify(cards[0]), 'utf8') < 28000);
+});
+
 console.log(`\nALL ${passed} TESTS PASSED`);
