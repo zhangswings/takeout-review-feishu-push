@@ -219,18 +219,18 @@ await test('精简门店名称与评价图片字段及内嵌图片卡片构建',
   assert.equal(imgEl.img_key, 'img_v3_test_key');
 });
 
-import { encryptFeishuBundle } from '../scripts/encrypt-secret.mjs';
+import { obfuscateCreds } from '../scripts/pack.mjs';
 
-await test('encryptFeishuBundle + decryptFeishuBundle: 正确口令可解密，错误口令报错', async () => {
-  const bundle = encryptFeishuBundle('cli_test_app', 'sec_test_123456', 'kuafu2026');
-  const decrypted = await sandbox.decryptFeishuBundle('kuafu2026', bundle);
-  assert.equal(decrypted.appId, 'cli_test_app');
-  assert.equal(decrypted.appSecret, 'sec_test_123456');
+await test('obfuscateCreds + decodeBuiltinCreds: 混淆凭证可正确还原且手动配置优先', () => {
+  const encoded = obfuscateCreds('cli_builtin_id', 'sec_builtin_val');
+  const decoded = sandbox.decodeBuiltinCreds(encoded);
+  assert.equal(decoded.appId, 'cli_builtin_id');
+  assert.equal(decoded.appSecret, 'sec_builtin_val');
 
-  await assert.rejects(
-    () => sandbox.decryptFeishuBundle('wrong_pass', bundle),
-    /团队激活口令错误/
-  );
+  assert.equal(sandbox.decodeBuiltinCreds(''), null);
+  const manual = sandbox.resolveEffectiveFeishuCreds({ appId: 'cli_manual', appSecret: 'sec_manual' });
+  assert.equal(manual.appId, 'cli_manual');
+  assert.equal(manual.appSecret, 'sec_manual');
 });
 
 console.log(`\nALL ${passed} TESTS PASSED`);

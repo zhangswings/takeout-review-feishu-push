@@ -52,74 +52,33 @@ chrome.runtime.onInstalled.addListener(async () => {
   }
 });
 
-// 内置飞书应用凭证密文（PBKDF2 + AES-GCM 加密，团队激活口令不落盘/不进代码）
-// 可通过 node scripts/encrypt-secret.mjs <appId> <appSecret> <passphrase> --write 生成并写入
-const BUILTIN_FEISHU_BUNDLE = {
-  v: 1,
-  alg: 'PBKDF2-SHA256/AES-GCM-256',
-  iter: 120000,
-  salt: '',
-  iv: '',
-  ct: '',
-};
+// 打包时由 scripts/pack.mjs 注入混淆后的内置飞书应用凭证（Git 源码中保持为空）
+const BUILTIN_OBFUSCATED_CREDS = '';
+const OBFUSCATION_MASK = 'kf-wmt-feishu-2026';
 
-function base64ToBytes(b64) {
-  const bin = atob(b64);
-  const bytes = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-  return bytes;
-}
-
-async function decryptFeishuBundle(passphrase, bundle = BUILTIN_FEISHU_BUNDLE) {
-  if (!bundle || !bundle.ct || !bundle.salt || !bundle.iv) {
-    throw new Error('插件尚未内置加密凭证，请先生成密文或手动填写 App ID / Secret');
-  }
-  const pass = String(passphrase || '').trim();
-  if (!pass) throw new Error('请输入团队激活口令');
-
-  const enc = new TextEncoder();
-  const baseKey = await crypto.subtle.importKey('raw', enc.encode(pass), 'PBKDF2', false, ['deriveKey']);
-  const aesKey = await crypto.subtle.deriveKey(
-    {
-      name: 'PBKDF2',
-      salt: base64ToBytes(bundle.salt),
-      iterations: Number(bundle.iter || 120000),
-      hash: 'SHA-256',
-    },
-    baseKey,
-    { name: 'AES-GCM', length: 256 },
-    false,
-    ['decrypt']
-  );
-
-  let plainBuf;
+function decodeBuiltinCreds(encoded = BUILTIN_OBFUSCATED_CREDS) {
+  if (!encoded || typeof encoded !== 'string') return null;
   try {
-    plainBuf = await crypto.subtle.decrypt(
-      { name: 'AES-GCM', iv: base64ToBytes(bundle.iv) },
-      aesKey,
-      base64ToBytes(bundle.ct)
-    );
+    const bin = atob(encoded);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) {
+      bytes[i] = bin.charCodeAt(i) ^ OBFUSCATION_MASK.charCodeAt(i % OBFUSCATION_MASK.length);
+    }
+    const parsed = JSON.parse(new TextDecoder().decode(bytes));
+    if (parsed?.appId && parsed?.appSecret) {
+      return { appId: parsed.appId, appSecret: parsed.appSecret };
+    }
   } catch {
-    throw new Error('团队激活口令错误');
+    // ignore malformed builtin payload
   }
-
-  const parsed = JSON.parse(new TextDecoder().decode(plainBuf));
-  if (!parsed?.appId || !parsed?.appSecret) {
-    throw new Error('内置凭证格式无效');
-  }
-  return { appId: parsed.appId, appSecret: parsed.appSecret };
+  return null;
 }
 
-async function handleUnlockBuiltinCreds({ passphrase }) {
-  const creds = await decryptFeishuBundle(passphrase);
-  const { bitable = {} } = await chrome.storage.local.get(['bitable']);
-  const nextBitable = {
-    ...bitable,
-    appId: creds.appId,
-    appSecret: creds.appSecret,
-  };
-  await chrome.storage.local.set({ bitable: nextBitable });
-  return { appId: creds.appId };
+function resolveEffectiveFeishuCreds(bitable = {}) {
+  if (bitable?.appId && bitable?.appSecret) {
+    return { appId: bitable.appId, appSecret: bitable.appSecret };
+  }
+  return decodeBuiltinCreds();
 }
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
@@ -144,12 +103,6 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg.type === 'SYNC_SCHEDULE') {
     setupDailyAlarm(msg.payload)
       .then(() => sendResponse({ ok: true }))
-      .catch((err) => sendResponse({ ok: false, error: err.message }));
-    return true;
-  }
-  if (msg.type === 'UNLOCK_BUILTIN_CREDS') {
-    handleUnlockBuiltinCreds(msg.payload || {})
-      .then((res) => sendResponse({ ok: true, data: res }))
       .catch((err) => sendResponse({ ok: false, error: err.message }));
     return true;
   }
@@ -1248,9 +1201,10 @@ async function handlePushAll({ dateStr, items, createIsolatedSheets, selectedInd
 
   let tenantToken = '';
   let sheetMode = false;
-  if (bitable.appId && bitable.appSecret) {
+  const creds = resolveEffectiveFeishuCreds(bitable);
+  if (creds) {
     try {
-      tenantToken = await getTenantAccessToken(bitable.appId, bitable.appSecret);
+      tenantToken = await getTenantAccessToken(creds.appId, creds.appSecret);
       if (createIsolatedSheets) sheetMode = true;
     } catch (err) {
       if (createIsolatedSheets) throw err;

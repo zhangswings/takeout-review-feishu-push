@@ -325,12 +325,6 @@ async function loadConfig() {
   document.getElementById('btAppToken').value = bt.appToken || '';
   document.getElementById('btTableId').value = bt.tableId || '';
 
-  const unlockStatus = document.getElementById('unlockStatus');
-  if (unlockStatus && bt.appId && bt.appSecret) {
-    unlockStatus.style.color = '#16a34a';
-    unlockStatus.textContent = `✓ 已激活 (${bt.appId})`;
-  }
-
   const sc = data.schedule || {};
   schedEnabledEl.checked = !!sc.enabled;
   schedTimeEl.value = sc.time || '09:30';
@@ -408,42 +402,5 @@ importFile.onchange = async (e) => {
     showToast('导入失败：JSON 格式错误', true);
   }
 };
-
-const btnUnlockCreds = document.getElementById('btnUnlockCreds');
-const teamPassphraseEl = document.getElementById('teamPassphrase');
-const unlockStatusEl = document.getElementById('unlockStatus');
-
-if (btnUnlockCreds) {
-  btnUnlockCreds.onclick = async () => {
-    const passphrase = (teamPassphraseEl?.value || '').trim();
-    if (!passphrase) {
-      showToast('请输入团队激活口令', true);
-      return;
-    }
-    btnUnlockCreds.disabled = true;
-    try {
-      const resp = await chrome.runtime.sendMessage({
-        type: 'UNLOCK_BUILTIN_CREDS',
-        payload: { passphrase },
-      });
-      if (!resp?.ok) throw new Error(resp?.error || '激活失败');
-      await loadConfig();
-      if (teamPassphraseEl) teamPassphraseEl.value = '';
-      if (unlockStatusEl) {
-        unlockStatusEl.style.color = '#16a34a';
-        unlockStatusEl.textContent = `✓ 已激活 (${resp.data.appId})`;
-      }
-      showToast('✓ 飞书应用凭证已解锁并保存到本地');
-    } catch (err) {
-      if (unlockStatusEl) {
-        unlockStatusEl.style.color = '#dc2626';
-        unlockStatusEl.textContent = err.message;
-      }
-      showToast(err.message, true);
-    } finally {
-      btnUnlockCreds.disabled = false;
-    }
-  };
-}
 
 loadConfig();
