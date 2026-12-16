@@ -241,4 +241,36 @@ await test('isMeituanAuthError: 识别登录跳转 URL 与 401/JSON解析/失效
   assert.equal(sandbox.isMeituanAuthError(new Error('网络错误'), ''), false);
 });
 
+await test('真实美团 imageUrls 提取、城市自动推断与按城市汇总排序', () => {
+  const hengyang = sandbox.normalizeItem({
+    wmPoiType: 'eleme',
+    cityName: null,
+    poiName: '261188夸父炸串（湖南衡阳酃湖万达广场店）',
+    commentTime: '2026/12/15',
+    score: 1,
+    commentContent: '点了两根淀粉肠只给一根',
+    commentTypeStr: '淘宝闪购',
+    poiId: '601597038',
+    imageUrls: [
+      'https://img.alicdn.com/imgextra/i1/4265873845/O1CN01pq9KgHuHWyJ2FzPM_!!4265873845-0-et_comment.jpg',
+      'https://img.alicdn.com/imgextra/i1/4265873845/O1CN015qfXSBWLgDH2FMMk_!!4265873845-0-et_comment.jpg',
+    ],
+    finalImageUrls: [],
+  });
+  assert.equal(hengyang.city, '衡阳');
+  assert.equal(hengyang.province, '湖南');
+  assert.equal(hengyang.shopDisplay, '261188 湖南衡阳酃湖万达广场店');
+  assert.equal(hengyang.images.length, 2);
+
+  const sorted = sandbox.sortItemsByCitySummary([
+    { city: '衡阳', score: 1, shopDisplay: '261188 A' },
+    { city: '无锡', score: 2, shopDisplay: '2978 B' },
+    { city: '无锡', score: 1, shopDisplay: '2978 A' },
+  ]);
+  assert.equal(sorted[0].city, '无锡');
+  assert.equal(sorted[0].score, 1);
+  assert.equal(sorted[1].city, '无锡');
+  assert.equal(sorted[2].city, '衡阳');
+});
+
 console.log(`\nALL ${passed} TESTS PASSED`);

@@ -185,6 +185,24 @@ function formatShopDisplayPopup(it) {
   return `${code} ${cleaned}`;
 }
 
+function sortItemsByCityPopup(items) {
+  const cityCounts = {};
+  for (const it of items) {
+    const c = (it.city || '').trim() || '其他城市';
+    cityCounts[c] = (cityCounts[c] || 0) + 1;
+  }
+  return [...items].sort((a, b) => {
+    const ca = (a.city || '').trim() || '其他城市';
+    const cb = (b.city || '').trim() || '其他城市';
+    if (cityCounts[cb] !== cityCounts[ca]) return cityCounts[cb] - cityCounts[ca];
+    if (ca !== cb) return ca.localeCompare(cb, 'zh-CN');
+    const sa = Number(a.score) || 99;
+    const sb = Number(b.score) || 99;
+    if (sa !== sb) return sa - sb;
+    return formatShopDisplayPopup(a).localeCompare(formatShopDisplayPopup(b), 'zh-CN');
+  });
+}
+
 async function renderTablePngBlob(rule, dateStr, items) {
   let scale = 2;
   const W = 980;
@@ -194,7 +212,7 @@ async function renderTablePngBlob(rule, dateStr, items) {
   const footerH = 34;
   const MAX_PNG_ROWS = 120;
 
-  const sortedAll = [...items].sort((a, b) => Number(a.score) - Number(b.score));
+  const sortedAll = sortItemsByCityPopup(items);
   const truncated = sortedAll.length > MAX_PNG_ROWS;
   const sorted = truncated ? sortedAll.slice(0, MAX_PNG_ROWS) : sortedAll;
 
@@ -260,22 +278,34 @@ async function renderTablePngBlob(rule, dateStr, items) {
 
   let s1 = 0, s2 = 0, s3 = 0;
   const platMap = {};
-  for (const it of sorted) {
+  const cityMap = {};
+  for (const it of sortedAll) {
     const sc = Number(it.score);
     if (sc === 1) s1++;
     else if (sc === 2) s2++;
     else if (sc === 3) s3++;
     platMap[it.platform] = (platMap[it.platform] || 0) + 1;
+    const cName = (it.city || '').trim() || '其他';
+    cityMap[cName] = (cityMap[cName] || 0) + 1;
   }
   const platStr = Object.entries(platMap).map(([k, v]) => `${k} ${v}`).join(' · ');
+  const cityTopStr = Object.entries(cityMap)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 5)
+    .map(([k, v]) => `${k} ${v}`)
+    .join(' · ');
 
   ctx.fillStyle = '#ffffff';
   ctx.font = 'bold 20px -apple-system, "PingFang SC", sans-serif';
   ctx.fillText(`${rule.name}｜${dateStr} 外卖差评明细（共 ${sortedAll.length} 条）`, padX, 36);
 
-  ctx.fillStyle = 'rgba(255,255,255,0.84)';
-  ctx.font = '13px -apple-system, "PingFang SC", sans-serif';
-  ctx.fillText(`评分分布：1分 ${s1} · 2分 ${s2} · 3分 ${s3}    ｜    平台分布：${platStr || '暂无'}`, padX, 64);
+  ctx.fillStyle = 'rgba(255,255,255,0.86)';
+  ctx.font = '12.5px -apple-system, "PingFang SC", sans-serif';
+  ctx.fillText(
+    `1分 ${s1} · 2分 ${s2} · 3分 ${s3}  ｜  城市汇总：${cityTopStr || '暂无'}  ｜  ${platStr || ''}`,
+    padX,
+    64
+  );
 
   // 表头
   let y = headerH;

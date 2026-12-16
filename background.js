@@ -312,6 +312,16 @@ function inferProvinceFromText(text) {
   return '';
 }
 
+function inferCityFromText(text) {
+  const s = String(text || '');
+  for (const [, cities] of CITY_TO_PROVINCE) {
+    for (const c of cities) {
+      if (s.includes(c)) return c;
+    }
+  }
+  return '';
+}
+
 function extractPlatform(raw) {
   const strCand =
     raw.commentTypeStr ||
@@ -387,32 +397,106 @@ function formatShopDisplay(rawName, shopCode) {
   return `${code} ${cleaned}`;
 }
 
+function normalizeImageUrl(rawUrl) {
+  const s = String(rawUrl || '').trim();
+  if (!s) return '';
+  if (s.startsWith('//')) return `https:${s}`;
+  if (/^https?:\/\//i.test(s)) return s;
+  return '';
+}
+
+function isLikelyImageUrl(url) {
+  if (!url) return false;
+  if (/\.(jpg|jpeg|png|webp|gif|bmp)(\?|$)/i.test(url)) return true;
+  if (/(meituan\.net|dpfile\.com|elemecdn\.com|alicdn\.com|360buyimg\.com)/i.test(url)) return true;
+  return false;
+}
+
 function extractCommentImages(raw) {
-  const candidates =
-    raw.commentPics ||
-    raw.picUrls ||
-    raw.pictures ||
-    raw.imgUrls ||
-    raw.images ||
-    raw.commentImages ||
-    raw.mediaList ||
-    [];
-  if (typeof candidates === 'string') {
-    return candidates
-      .split(/[,;\s]+/)
-      .map((s) => s.trim())
-      .filter((s) => /^https?:\/\//i.test(s));
-  }
-  if (!Array.isArray(candidates)) return [];
-  return candidates
-    .map((item) => {
-      if (typeof item === 'string') return item.trim();
-      if (item && typeof item === 'object') {
-        return (item.url || item.picUrl || item.imgUrl || item.src || '').trim();
+  const seen = new Set();
+  const addUrl = (u) => {
+    const norm = normalizeImageUrl(u);
+    if (norm && !seen.has(norm)) seen.add(norm);
+  };
+
+  const candidateArrays = [
+    raw.imageUrls,
+    raw.finalImageUrls,
+    raw.commentPics,
+    raw.picUrls,
+    raw.pictures,
+    raw.imgUrls,
+    raw.images,
+    raw.commentImages,
+    raw.mediaList,
+    raw.picList,
+    raw.imgList,
+    raw.commentPicList,
+    raw.picInfoList,
+    raw.pics,
+    raw.photos,
+    raw.photoList,
+    raw.evaluatePics,
+    raw.userPics,
+    raw.orderPics,
+    raw.wmCommentPics,
+    raw.appendPics,
+  ];
+
+  const collectFromVal = (val, depth = 0) => {
+    if (!val || depth > 3) return;
+    if (typeof val === 'string') {
+      for (const part of val.split(/[,;\s]+/)) {
+        const norm = normalizeImageUrl(part);
+        if (norm) addUrl(norm);
       }
-      return '';
-    })
-    .filter((u) => /^https?:\/\//i.test(u));
+      return;
+    }
+    if (Array.isArray(val)) {
+      for (const el of val) collectFromVal(el, depth + 1);
+      return;
+    }
+    if (typeof val === 'object') {
+      for (const [k, v] of Object.entries(val)) {
+        if (/avatar|head|logo|icon/i.test(k)) continue;
+        if (typeof v === 'string') {
+          const norm = normalizeImageUrl(v);
+          if (norm) addUrl(norm);
+        } else if (v && typeof v === 'object') {
+          collectFromVal(v, depth + 1);
+        }
+      }
+    }
+  };
+
+  for (const cand of candidateArrays) {
+    if (cand) collectFromVal(cand, 0);
+  }
+
+  // 兜底：若常见字段均未命中，扫描 raw 中所有符合图片域名/后缀的 URL（排除头像/Logo）
+  if (seen.size === 0 && raw && typeof raw === 'object') {
+    const scanAny = (obj, depth = 0) => {
+      if (!obj || depth > 3) return;
+      if (typeof obj === 'string') {
+        const norm = normalizeImageUrl(obj);
+        if (isLikelyImageUrl(norm)) addUrl(norm);
+        return;
+      }
+      if (Array.isArray(obj)) {
+        for (const el of obj) scanAny(el, depth + 1);
+        return;
+      }
+      if (typeof obj === 'object') {
+        for (const [k, v] of Object.entries(obj)) {
+          if (/avatar|head|logo|icon|poiUrl|shopUrl/i.test(k)) continue;
+          scanAny(v, depth + 1);
+        }
+      }
+    };
+    scanAny(raw, 0);
+  }
+
+  return Array.from(seen);
 }
 
 function normalizeItem(raw) {
@@ -420,7 +504,8 @@ function normalizeItem(raw) {
   const shopCode = String(raw.poiCode || raw.shopCode || raw.storeCode || raw.shopNo || raw.poiId || raw.wmPoiId || '').trim();
   const shopName = cleanShopName(rawShopName);
   const shopDisplay = formatShopDisplay(rawShopName, shopCode);
-  const city = raw.cityName || raw.city || '';
+  const explicitCity = String(raw.cityName || raw.city || '').trim();
+  const city = explicitCity || inferCityFromText(rawShopName);
   const explicitProv = raw.provinceName || raw.province || raw.poiProvince || raw.regionName || '';
   const inferred = inferProvinceFromText(`${explicitProv} ${city} ${rawShopName}`);
   return {
@@ -639,6 +724,27 @@ function wrapCanvasTextLines(ctx, text, maxWidth, maxLines = 3) {
   return lines.length > 0 ? lines : ['—'];
 }
 
+function sortItemsByCitySummary(items) {
+  const cityCounts = {};
+  for (const it of items) {
+    const c = (it.city || '').trim() || '其他城市';
+    cityCounts[c] = (cityCounts[c] || 0) + 1;
+  }
+  return [...items].sort((a, b) => {
+    const ca = (a.city || '').trim() || '其他城市';
+    const cb = (b.city || '').trim() || '其他城市';
+    if (cityCounts[cb] !== cityCounts[ca]) return cityCounts[cb] - cityCounts[ca];
+    if (ca !== cb) return ca.localeCompare(cb, 'zh-CN');
+    const sa = Number(a.score) || 99;
+    const sb = Number(b.score) || 99;
+    if (sa !== sb) return sa - sb;
+    return String(a.shopDisplay || a.shopName || '').localeCompare(
+      String(b.shopDisplay || b.shopName || ''),
+      'zh-CN'
+    );
+  });
+}
+
 async function renderDetailTablePngBlob(rule, dateStr, items) {
   if (typeof OffscreenCanvas === 'undefined') {
     throw new Error('当前环境不支持 OffscreenCanvas');
@@ -651,7 +757,7 @@ async function renderDetailTablePngBlob(rule, dateStr, items) {
   const footerH = 34;
   const MAX_PNG_ROWS = 120;
 
-  const sortedAll = [...items].sort((a, b) => Number(a.score) - Number(b.score));
+  const sortedAll = sortItemsByCitySummary(items);
   const truncated = sortedAll.length > MAX_PNG_ROWS;
   const sorted = truncated ? sortedAll.slice(0, MAX_PNG_ROWS) : sortedAll;
 
@@ -713,22 +819,34 @@ async function renderDetailTablePngBlob(rule, dateStr, items) {
 
   let s1 = 0, s2 = 0, s3 = 0;
   const platMap = {};
-  for (const it of sorted) {
+  const cityMap = {};
+  for (const it of sortedAll) {
     const sc = Number(it.score);
     if (sc === 1) s1++;
     else if (sc === 2) s2++;
     else if (sc === 3) s3++;
     platMap[it.platform] = (platMap[it.platform] || 0) + 1;
+    const cName = (it.city || '').trim() || '其他';
+    cityMap[cName] = (cityMap[cName] || 0) + 1;
   }
   const platStr = Object.entries(platMap).map(([k, v]) => `${k} ${v}`).join(' · ');
+  const cityTopStr = Object.entries(cityMap)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 5)
+    .map(([k, v]) => `${k} ${v}`)
+    .join(' · ');
 
   ctx.fillStyle = '#ffffff';
   ctx.font = 'bold 20px -apple-system, "PingFang SC", sans-serif';
   ctx.fillText(`${rule.name}｜${dateStr} 外卖差评明细（共 ${sortedAll.length} 条）`, padX, 36);
 
-  ctx.fillStyle = 'rgba(255,255,255,0.84)';
-  ctx.font = '13px -apple-system, "PingFang SC", sans-serif';
-  ctx.fillText(`评分分布：1分 ${s1} · 2分 ${s2} · 3分 ${s3}    ｜    平台分布：${platStr || '暂无'}`, padX, 64);
+  ctx.fillStyle = 'rgba(255,255,255,0.86)';
+  ctx.font = '12.5px -apple-system, "PingFang SC", sans-serif';
+  ctx.fillText(
+    `1分 ${s1} · 2分 ${s2} · 3分 ${s3}  ｜  城市汇总：${cityTopStr || '暂无'}  ｜  ${platStr || ''}`,
+    padX,
+    64
+  );
 
   let y = headerH;
   ctx.fillStyle = '#f1f5f9';
@@ -1281,14 +1399,14 @@ async function handlePushAll({ dateStr, items, createIsolatedSheets, selectedInd
       continue;
     }
 
-    const matched = itemsToUse
-      .filter((it) => {
+    const matched = sortItemsByCitySummary(
+      itemsToUse.filter((it) => {
         const sc = Number(it.score);
         const scoreOk = sc > 0 && sc <= Number(rule.maxScore || 3);
         const provOk = matchRuleProvince(it, rule.province);
         return scoreOk && provOk;
       })
-      .sort((a, b) => Number(a.score) - Number(b.score));
+    );
 
     if (matched.length === 0 && !rule.sendIfEmpty) {
       results.push({ index: i, name: rule.name, status: 'skipped_empty', count: 0 });

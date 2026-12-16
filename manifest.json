@@ -17,8 +17,7 @@
   "host_permissions": [
     "https://pos.meituan.com/*",
     "https://open.feishu.cn/*",
-    "https://*.meituan.net/*",
-    "https://*.dpfile.com/*"
+    "https://*/*"
   ],
   "background": {
     "service_worker": "background.js"
