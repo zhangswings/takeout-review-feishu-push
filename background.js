@@ -1155,6 +1155,7 @@ function buildDetailCardsWithTable(rule, dateStr, matchedItems, { imgKey = '', i
       if (hasAnyImages) {
         elements.push({
           tag: 'column_set',
+          flex_mode: 'none',
           background_style: 'grey',
           horizontal_spacing: 'small',
           columns: [
@@ -1177,23 +1178,24 @@ function buildDetailCardsWithTable(rule, dateStr, matchedItems, { imgKey = '', i
               custom_width: 16,
               alt: { tag: 'plain_text', content: '评价图片' },
             });
-            if (imgs.length > 1) {
-              imgElements.push({
-                tag: 'markdown',
-                content: imgs.slice(1).map((u, k) => `[图${k + 2}](${u})`).join(' '),
-              });
-            }
           } else if (imgs.length > 0) {
             imgElements.push({
               tag: 'markdown',
-              content: imgs.map((u, k) => `[图${k + 1}](${u})`).join(' '),
+              content: `[${imgs.length}图](${imgs[0]})`,
             });
           } else {
             imgElements.push({ tag: 'markdown', content: '-' });
           }
 
+          const rawText = String(it.content || '（无文字）').replace(/\n+/g, ' ').slice(0, 120);
+          const extraLinks =
+            thumbKey && imgs.length > 1
+              ? ' ' + imgs.slice(1).map((u, k) => `[图${k + 2}](${u})`).join(' ')
+              : '';
+
           elements.push({
             tag: 'column_set',
+            flex_mode: 'none',
             background_style: rowIdx % 2 === 1 ? 'grey' : 'default',
             horizontal_spacing: 'small',
             columns: [
@@ -1216,7 +1218,7 @@ function buildDetailCardsWithTable(rule, dateStr, matchedItems, { imgKey = '', i
                 width: 'weighted',
                 weight: 6,
                 vertical_align: 'center',
-                elements: [{ tag: 'markdown', content: String(it.content || '（无文字）').replace(/\n+/g, ' ').slice(0, 120) }],
+                elements: [{ tag: 'markdown', content: rawText + extraLinks }],
               },
               {
                 tag: 'column',
