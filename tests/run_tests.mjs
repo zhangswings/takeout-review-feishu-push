@@ -313,4 +313,50 @@ await test('buildSingleCardWithPagedImages: 288条全量仅输出1张卡片并�
   assert.ok(Buffer.byteLength(JSON.stringify(cards[0]), 'utf8') < 28000);
 });
 
+await test('督导提取、同城市按区排序、splitByCity 分块与工作日/周一3天定时计划', () => {
+  assert.equal(sandbox.extractSupervisor('2025年新重点城;亚梦;麻辣烫;酸辣粉;A级门店;街边店'), '亚梦');
+  assert.equal(sandbox.extractSupervisor('柳烟;酸辣粉;C级门店;商场店'), '柳烟');
+
+  const bj1 = sandbox.normalizeItem({ poiName: '4915夸父炸串（北京丰台润福霖购物中心店）', score: 2, poiTags: '紫川秀;B级门店' });
+  const bj2 = sandbox.normalizeItem({ poiName: '1001夸父炸串（北京大兴龙湖天街店）', score: 1, poiTags: '三叶;重点城市' });
+  const bj3 = sandbox.normalizeItem({ poiName: '1002夸父炸串（北京丰台万达店）', score: 3, poiTags: '紫川秀' });
+  assert.equal(bj1.district, '丰台');
+  assert.equal(bj2.district, '大兴');
+  assert.equal(bj1.supervisor, '紫川秀');
+
+  const sortedBj = sandbox.sortItemsByCitySummary([bj2, bj1, bj3]);
+  // 同为北京：丰台有2条排在大兴1条前面
+  assert.equal(sortedBj[0].district, '丰台');
+  assert.equal(sortedBj[1].district, '丰台');
+  assert.equal(sortedBj[2].district, '大兴');
+
+  // splitByCity 会在城市变化时插入 📍 城市小标题
+  const splitCards = sandbox.buildDetailCardsWithTable(
+    { name: '浙江分公司', province: '浙江', maxScore: 3, splitByCity: true },
+    '2026-12-15',
+    [
+      { ...bj1, city: '金华', images: ['https://img.alicdn.com/1.jpg'] },
+      { ...bj2, city: '宁波', images: ['https://img.alicdn.com/2.jpg'] },
+    ],
+    { itemImgKeys: { 'https://img.alicdn.com/1.jpg': 'k1', 'https://img.alicdn.com/2.jpg': 'k2' } }
+  );
+  const cityHeaders = splitCards[0].card.body.elements.filter(
+    (e) => e.tag === 'markdown' && e.content.includes('📍 ')
+  );
+  assert.equal(cityHeaders.length, 2);
+
+  // 周六跳过、周一拉取上周五~周日(3天)、周三拉取周二(1天)
+  const satPlan = sandbox.getScheduledFetchPlan(new Date('2026-12-19T09:30:00'), { workdaysOnly: true, mondayLookback3Days: true });
+  assert.equal(satPlan.skip, true);
+
+  const monPlan = sandbox.getScheduledFetchPlan(new Date('2026-12-14T09:30:00'), { workdaysOnly: true, mondayLookback3Days: true });
+  assert.equal(monPlan.skip, false);
+  assert.deepEqual(JSON.parse(JSON.stringify(monPlan.dates)), ['2026-12-11', '2026-12-12', '2026-12-13']);
+  assert.equal(monPlan.displayRange, '2026-12-11 ~ 2026-12-13');
+
+  const wedPlan = sandbox.getScheduledFetchPlan(new Date('2026-12-16T09:30:00'), { workdaysOnly: true, mondayLookback3Days: true });
+  assert.equal(wedPlan.skip, false);
+  assert.deepEqual(JSON.parse(JSON.stringify(wedPlan.dates)), ['2026-12-15']);
+});
+
 console.log(`\nALL ${passed} TESTS PASSED`);

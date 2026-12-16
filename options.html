@@ -379,6 +379,16 @@
             <label class="field-lbl">每日执行时间</label>
             <input type="time" id="schedTime" value="09:30">
           </div>
+          <div style="display:flex;flex-direction:column;justify-content:center;gap:6px;padding-top:14px;">
+            <label style="display:flex;align-items:center;gap:6px;font-size:12.5px;cursor:pointer;">
+              <input type="checkbox" id="schedWorkdaysOnly" checked style="width:15px;height:15px;accent-color:var(--accent);">
+              <span>仅工作日推送（周六日跳过）</span>
+            </label>
+            <label style="display:flex;align-items:center;gap:6px;font-size:12.5px;cursor:pointer;">
+              <input type="checkbox" id="schedMonday3Days" checked style="width:15px;height:15px;accent-color:var(--accent);">
+              <span>周一汇总上周五至周日（3天）</span>
+            </label>
+          </div>
         </div>
       </div>
 

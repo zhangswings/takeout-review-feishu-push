@@ -3,13 +3,21 @@
 const PROD_TEST_WEBHOOK = '';
 const PROD_TEST_SECRET = '';
 
-function mkDefaultRule(name, province, mode = 'detail', sendIfEmpty = false, enabled = false) {
+function mkDefaultRule(
+  name,
+  province,
+  mode = 'detail',
+  sendIfEmpty = false,
+  enabled = false,
+  splitByCity = false
+) {
   return {
     name,
     enabled,
     mode,
     province,
     maxScore: 3,
+    splitByCity,
     webhook: PROD_TEST_WEBHOOK,
     secret: PROD_TEST_SECRET,
     chatId: '',
@@ -19,23 +27,23 @@ function mkDefaultRule(name, province, mode = 'detail', sendIfEmpty = false, ena
 }
 
 const DEFAULT_NATIONAL_RULES = [
-  mkDefaultRule('北京分公司', '北京', 'detail', false, true),
-  mkDefaultRule('山东分公司', '山东'),
-  mkDefaultRule('天津分公司', '天津'),
-  mkDefaultRule('河北分公司', '河北'),
-  mkDefaultRule('湖北分公司', '湖北'),
-  mkDefaultRule('河南分公司', '河南'),
-  mkDefaultRule('山西分公司', '山西'),
-  mkDefaultRule('陕西分公司', '陕西'),
-  mkDefaultRule('上海分公司', '上海', 'detail', false, true),
-  mkDefaultRule('江苏分公司', '江苏'),
-  mkDefaultRule('浙江分公司', '浙江'),
-  mkDefaultRule('广东+福建分公司', '广东,福建'),
+  mkDefaultRule('北京分公司', '北京', 'detail', false, true, false),
+  mkDefaultRule('山东分公司', '山东', 'detail', false, false, false),
+  mkDefaultRule('津冀外卖群', '天津,河北', 'detail', false, false, false),
+  mkDefaultRule('河北分公司', '河北', 'detail', false, false, false),
+  mkDefaultRule('鄂豫分公司外卖沟通群', '湖北,河南', 'detail', false, false, false),
+  mkDefaultRule('河南分公司', '河南', 'detail', false, false, false),
+  mkDefaultRule('山西分公司', '山西', 'detail', false, false, false),
+  mkDefaultRule('陕西分公司', '陕西', 'detail', false, false, false),
+  mkDefaultRule('上海分公司', '上海', 'detail', false, true, false),
+  mkDefaultRule('江苏分公司', '江苏', 'detail', false, false, false),
+  mkDefaultRule('浙江分公司', '浙江', 'detail', false, false, true),
+  mkDefaultRule('广东+福建分公司', '广东,福建', 'detail', false, false, true),
   mkDefaultRule(
     '其他省区合并群（18省区）',
     '新疆,安徽,江西,内蒙古,湖南,甘肃,辽宁,四川,宁夏,广西,西藏,云南,吉林,重庆,贵州,海南,黑龙江,青海'
   ),
-  mkDefaultRule('全国外卖差评汇总群', '', 'summary', true, true),
+  mkDefaultRule('全国外卖差评汇总群', '', 'summary', true, true, false),
 ];
 
 const ACTIVE_ONLY_NAMES = new Set(['北京分公司', '上海分公司', '全国外卖差评汇总群']);
@@ -154,17 +162,51 @@ chrome.runtime.onStartup.addListener(async () => {
   }
 });
 
+function formatLocalYmd(d) {
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+function getScheduledFetchPlan(now = new Date(), schedule = {}) {
+  const workdaysOnly = schedule.workdaysOnly !== false;
+  const mondayLookback3Days = schedule.mondayLookback3Days !== false;
+  const day = now.getDay(); // 0=Sun, 1=Mon, ..., 6=Sat
+
+  if (workdaysOnly && (day === 0 || day === 6)) {
+    return { skip: true, reason: '周末跳过推送', dates: [], displayRange: '' };
+  }
+
+  if (day === 1 && mondayLookback3Days) {
+    const dates = [3, 2, 1].map((offset) => {
+      const dt = new Date(now.getFullYear(), now.getMonth(), now.getDate() - offset);
+      return formatLocalYmd(dt);
+    });
+    return {
+      skip: false,
+      dates,
+      displayRange: `${dates[0]} ~ ${dates[dates.length - 1]}`,
+    };
+  }
+
+  const yest = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+  const yestStr = formatLocalYmd(yest);
+  return { skip: false, dates: [yestStr], displayRange: yestStr };
+}
+
 chrome.alarms.onAlarm.addListener(async (alarm) => {
   if (alarm.name !== 'daily_wmt_push') return;
   const { schedule = {}, rules = [] } = await chrome.storage.local.get(['schedule', 'rules']);
   if (!schedule.enabled) return;
-  const now = new Date();
-  const yest = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
-  const pad = (n) => String(n).padStart(2, '0');
-  const dateStr = `${yest.getFullYear()}-${pad(yest.getMonth() + 1)}-${pad(yest.getDate())}`;
+  const plan = getScheduledFetchPlan(new Date(), schedule);
+  if (plan.skip || plan.dates.length === 0) return;
+
   try {
-    const { items } = await handleFetchComments({ dateStr, forceRefresh: false });
-    await handlePushAll({ dateStr, items, createIsolatedSheets: false });
+    let allItems = [];
+    for (const d of plan.dates) {
+      const { items } = await handleFetchComments({ dateStr: d, forceRefresh: false });
+      allItems = allItems.concat(items || []);
+    }
+    await handlePushAll({ dateStr: plan.displayRange, items: allItems, createIsolatedSheets: false });
   } catch (err) {
     console.error('[定时推送失败]', err);
     const fallbackRule = rules.find((r) => r.enabled && r.webhook) || rules.find((r) => r.webhook);
@@ -499,18 +541,57 @@ function extractCommentImages(raw) {
   return Array.from(seen);
 }
 
+const NON_SUPERVISOR_TAG_RE =
+  /^(?:酸辣粉|麻辣烫|炸串|拌饭|拌饼|重点城市|2025年新重点城|街边店|商场店|夜宵店|类目调整测试|收入头部门店.*|[A-Za-z]级门店)$/;
+
+function extractSupervisor(poiTags) {
+  if (!poiTags) return '';
+  const tokens = String(poiTags)
+    .split(/[;；,，]+/)
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .filter((t) => !NON_SUPERVISOR_TAG_RE.test(t) && !/(门店|重点|测试|街边|商场|夜宵|酸辣粉|麻辣烫|类目)/.test(t));
+  return tokens.join('/');
+}
+
+const KNOWN_DIRECT_DISTRICTS = [
+  '东城', '西城', '朝阳', '丰台', '石景山', '海淀', '门头沟', '房山', '通州', '顺义', '昌平', '大兴', '怀柔', '平谷', '密云', '延庆',
+  '黄浦', '徐汇', '长宁', '静安', '普陀', '虹口', '杨浦', '闵行', '宝山', '嘉定', '浦东', '金山', '松江', '青浦', '奉贤', '崇明',
+  '和平', '河东', '河西', '南开', '河北', '红桥', '东丽', '西青', '津南', '北辰', '武清', '宝坻', '滨海', '宁河', '静海', '蓟州',
+];
+
+function extractDistrict(rawShopName, city = '') {
+  const s = String(rawShopName || '');
+  const inner = (s.match(/[（(](.+?)[）)]/) || [])[1] || s;
+  for (const d of KNOWN_DIRECT_DISTRICTS) {
+    if (inner.includes(d) && d !== city) return d;
+  }
+  // 匹配省/市之后的区县词（如 盐城盐都 -> 盐都、衡阳酃湖 -> 酃湖、温州瓯海 -> 瓯海）
+  if (city && inner.includes(city)) {
+    const afterCity = inner.split(city)[1] || '';
+    const m = afterCity.match(/^([\u4e00-\u9fa5]{2,4}?(?:区|县|市))|^([\u4e00-\u9fa5]{2})/);
+    if (m) return m[1] || m[2];
+  }
+  const m2 = inner.match(/([\u4e00-\u9fa5]{2,4}?(?:区|县))/);
+  return m2 ? m2[1] : '';
+}
+
 function normalizeItem(raw) {
   const rawShopName = raw.poiName || raw.shopName || raw.wmPoiName || raw.storeName || `门店(${raw.poiId || ''})`;
   const shopCode = String(raw.poiCode || raw.shopCode || raw.storeCode || raw.shopNo || raw.poiId || raw.wmPoiId || '').trim();
   const shopName = cleanShopName(rawShopName);
+  const supervisor = extractSupervisor(raw.poiTags);
   const shopDisplay = formatShopDisplay(rawShopName, shopCode);
   const explicitCity = String(raw.cityName || raw.city || '').trim();
   const city = explicitCity || inferCityFromText(rawShopName);
+  const district = extractDistrict(rawShopName, city);
   const explicitProv = raw.provinceName || raw.province || raw.poiProvince || raw.regionName || '';
   const inferred = inferProvinceFromText(`${explicitProv} ${city} ${rawShopName}`);
   return {
     province: explicitProv || inferred || '未知省份',
     city,
+    district,
+    supervisor,
     shopCode,
     shopName,
     shopDisplay,
@@ -664,7 +745,7 @@ async function getTenantAccessToken(appId, appSecret) {
 
 function buildCsvString(dateStr, matchedItems) {
   const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-  const header = ['评价日期', '外卖平台', '省份', '城市', '门店信息', '外卖门店ID', '商家评分', '评价内容', '评价图片'];
+  const header = ['评价日期', '外卖平台', '省份', '城市', '区县', '督导', '门店信息', '外卖门店ID', '商家评分', '评价内容', '评价图片'];
   const lines = [
     header.map(esc).join(','),
     ...matchedItems.map((it) =>
@@ -673,6 +754,8 @@ function buildCsvString(dateStr, matchedItems) {
         it.platform,
         it.province,
         it.city,
+        it.district || '',
+        it.supervisor || '',
         it.shopName,
         it.poiId,
         it.score,
@@ -726,15 +809,26 @@ function wrapCanvasTextLines(ctx, text, maxWidth, maxLines = 3) {
 
 function sortItemsByCitySummary(items) {
   const cityCounts = {};
+  const districtCounts = {};
   for (const it of items) {
     const c = (it.city || '').trim() || '其他城市';
     cityCounts[c] = (cityCounts[c] || 0) + 1;
+    const dKey = `${c}::${(it.district || '').trim() || '其他区'}`;
+    districtCounts[dKey] = (districtCounts[dKey] || 0) + 1;
   }
   return [...items].sort((a, b) => {
     const ca = (a.city || '').trim() || '其他城市';
     const cb = (b.city || '').trim() || '其他城市';
     if (cityCounts[cb] !== cityCounts[ca]) return cityCounts[cb] - cityCounts[ca];
     if (ca !== cb) return ca.localeCompare(cb, 'zh-CN');
+
+    const da = (a.district || '').trim() || '其他区';
+    const db = (b.district || '').trim() || '其他区';
+    const dka = `${ca}::${da}`;
+    const dkb = `${cb}::${db}`;
+    if (districtCounts[dkb] !== districtCounts[dka]) return districtCounts[dkb] - districtCounts[dka];
+    if (da !== db) return da.localeCompare(db, 'zh-CN');
+
     const sa = Number(a.score) || 99;
     const sb = Number(b.score) || 99;
     if (sa !== sb) return sa - sb;
@@ -1274,11 +1368,22 @@ function buildDetailCardsWithTable(rule, dateStr, matchedItems, { imgKey = '', i
             { tag: 'column', width: 'weighted', weight: 2, elements: [{ tag: 'markdown', content: '**评价图片**' }] },
           ],
         });
+        let lastCity = '';
         chunk.forEach((it, rowIdx) => {
+          const curCity = (it.city || '').trim() || '其他城市';
+          if (rule.splitByCity && curCity !== lastCity) {
+            lastCity = curCity;
+            const cityCnt = matchedItems.filter((x) => ((x.city || '').trim() || '其他城市') === curCity).length;
+            elements.push({
+              tag: 'markdown',
+              content: `**📍 ${curCity}（本城共 ${cityCnt} 条）**`,
+            });
+          }
           const imgs = Array.isArray(it.images) ? it.images : [];
           const firstUrl = imgs[0] || '';
           const thumbKey = firstUrl ? itemImgKeys[firstUrl] : '';
-          const shopText = it.shopDisplay || formatShopDisplay(it.shopName, it.shopCode || it.poiId);
+          const baseShop = it.shopDisplay || formatShopDisplay(it.shopName, it.shopCode || it.poiId);
+          const shopText = it.supervisor ? `${baseShop}（${it.supervisor}）` : baseShop;
           const rawText = String(it.content || '（无文字）').replace(/\n+/g, ' ').slice(0, 120);
           const thumbSize = estimateRowThumbSize(shopText, rawText);
 

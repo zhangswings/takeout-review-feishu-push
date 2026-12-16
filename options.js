@@ -11,6 +11,8 @@ const btnImport = document.getElementById('btnImport');
 const importFile = document.getElementById('importFile');
 const schedEnabledEl = document.getElementById('schedEnabled');
 const schedTimeEl = document.getElementById('schedTime');
+const schedWorkdaysOnlyEl = document.getElementById('schedWorkdaysOnly');
+const schedMonday3DaysEl = document.getElementById('schedMonday3Days');
 const toastEl = document.getElementById('toast');
 
 let rules = [];
@@ -18,13 +20,14 @@ let activeIdx = 0;
 let searchTerm = '';
 let toastTimer = null;
 
-function mkRule(name, province, mode = 'detail', sendIfEmpty = false, enabled = false) {
+function mkRule(name, province, mode = 'detail', sendIfEmpty = false, enabled = false, splitByCity = false) {
   return {
     name,
     enabled,
     mode,
     province,
     maxScore: 3,
+    splitByCity,
     webhook: '',
     secret: '',
     chatId: '',
@@ -34,23 +37,23 @@ function mkRule(name, province, mode = 'detail', sendIfEmpty = false, enabled = 
 }
 
 const DEFAULT_RULES = [
-  mkRule('北京分公司', '北京', 'detail', false, true),
-  mkRule('山东分公司', '山东'),
-  mkRule('天津分公司', '天津'),
-  mkRule('河北分公司', '河北'),
-  mkRule('湖北分公司', '湖北'),
-  mkRule('河南分公司', '河南'),
-  mkRule('山西分公司', '山西'),
-  mkRule('陕西分公司', '陕西'),
-  mkRule('上海分公司', '上海', 'detail', false, true),
-  mkRule('江苏分公司', '江苏'),
-  mkRule('浙江分公司', '浙江'),
-  mkRule('广东+福建分公司', '广东,福建'),
+  mkRule('北京分公司', '北京', 'detail', false, true, false),
+  mkRule('山东分公司', '山东', 'detail', false, false, false),
+  mkRule('津冀外卖群', '天津,河北', 'detail', false, false, false),
+  mkRule('河北分公司', '河北', 'detail', false, false, false),
+  mkRule('鄂豫分公司外卖沟通群', '湖北,河南', 'detail', false, false, false),
+  mkRule('河南分公司', '河南', 'detail', false, false, false),
+  mkRule('山西分公司', '山西', 'detail', false, false, false),
+  mkRule('陕西分公司', '陕西', 'detail', false, false, false),
+  mkRule('上海分公司', '上海', 'detail', false, true, false),
+  mkRule('江苏分公司', '江苏', 'detail', false, false, false),
+  mkRule('浙江分公司', '浙江', 'detail', false, false, true),
+  mkRule('广东+福建分公司', '广东,福建', 'detail', false, false, true),
   mkRule(
     '其他省区合并群（18省区）',
     '新疆,安徽,江西,内蒙古,湖南,甘肃,辽宁,四川,宁夏,广西,西藏,云南,吉林,重庆,贵州,海南,黑龙江,青海'
   ),
-  mkRule('全国外卖差评汇总群', '', 'summary', true, true),
+  mkRule('全国外卖差评汇总群', '', 'summary', true, true, false),
 ];
 
 function showToast(text, isErr = false) {
@@ -212,6 +215,13 @@ function renderInspector() {
             <option value="true" ${r.sendIfEmpty ? 'selected' : ''}>0 条时仍发零差评简报</option>
           </select>
         </div>
+        <div>
+          <label class="field-lbl">同群按城市分块展示</label>
+          <select data-k="splitByCity">
+            <option value="false" ${!r.splitByCity ? 'selected' : ''}>关闭（连续表格展示）</option>
+            <option value="true" ${r.splitByCity ? 'selected' : ''}>开启（按城市分块加📍标题，广东/浙江推荐）</option>
+          </select>
+        </div>
       </div>
     </div>
 
@@ -235,7 +245,7 @@ function renderInspector() {
     if (!k) return;
     el.oninput = el.onchange = () => {
       if (k === 'enabled') rules[activeIdx][k] = el.checked;
-      else if (k === 'sendIfEmpty') rules[activeIdx][k] = el.value === 'true';
+      else if (k === 'sendIfEmpty' || k === 'splitByCity') rules[activeIdx][k] = el.value === 'true';
       else rules[activeIdx][k] = el.value;
 
       markDirty(true);
@@ -314,6 +324,8 @@ function getScheduleObj() {
   return {
     enabled: schedEnabledEl.checked,
     time: schedTimeEl.value || '09:30',
+    workdaysOnly: schedWorkdaysOnlyEl ? schedWorkdaysOnlyEl.checked : true,
+    mondayLookback3Days: schedMonday3DaysEl ? schedMonday3DaysEl.checked : true,
   };
 }
 
@@ -329,6 +341,8 @@ async function loadConfig() {
   const sc = data.schedule || {};
   schedEnabledEl.checked = !!sc.enabled;
   schedTimeEl.value = sc.time || '09:30';
+  if (schedWorkdaysOnlyEl) schedWorkdaysOnlyEl.checked = sc.workdaysOnly !== false;
+  if (schedMonday3DaysEl) schedMonday3DaysEl.checked = sc.mondayLookback3Days !== false;
   markDirty(false);
   renderSidebar();
   renderInspector();
@@ -347,11 +361,18 @@ btnAddRule.onclick = () => {
   renderInspector();
 };
 
-[schedEnabledEl, schedTimeEl, document.getElementById('btAppId'), document.getElementById('btAppSecret')].forEach(
-  (el) => {
+[
+  schedEnabledEl,
+  schedTimeEl,
+  schedWorkdaysOnlyEl,
+  schedMonday3DaysEl,
+  document.getElementById('btAppId'),
+  document.getElementById('btAppSecret'),
+]
+  .filter(Boolean)
+  .forEach((el) => {
     el.onchange = () => markDirty(true);
-  }
-);
+  });
 
 btnSave.onclick = async () => {
   const schedule = getScheduleObj();
