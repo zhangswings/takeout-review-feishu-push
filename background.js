@@ -745,6 +745,20 @@ function sortItemsByCitySummary(items) {
   });
 }
 
+async function runWithConcurrency(items, limit, worker) {
+  const results = new Array(items.length);
+  let cursor = 0;
+  async function next() {
+    while (cursor < items.length) {
+      const idx = cursor++;
+      results[idx] = await worker(items[idx], idx);
+    }
+  }
+  const runners = Array.from({ length: Math.min(limit, items.length) }, () => next());
+  await Promise.all(runners);
+  return results;
+}
+
 async function renderDetailTablePngBlob(rule, dateStr, items) {
   if (typeof OffscreenCanvas === 'undefined') {
     throw new Error('当前环境不支持 OffscreenCanvas');
@@ -761,22 +775,20 @@ async function renderDetailTablePngBlob(rule, dateStr, items) {
   const truncated = sortedAll.length > MAX_PNG_ROWS;
   const sorted = truncated ? sortedAll.slice(0, MAX_PNG_ROWS) : sortedAll;
 
-  // 并发拉取每条评价首张图片缩略图
+  // 限制并发拉取每条评价首张图片缩略图（6并发，避免 120 条同时 fetch 打满连接池）
   const thumbMap = new Map();
-  await Promise.all(
-    sorted.map(async (it, idx) => {
-      if (!Array.isArray(it.images) || it.images.length === 0) return;
-      try {
-        const resp = await fetch(it.images[0]);
-        if (!resp.ok) return;
-        const blob = await resp.blob();
-        const bmp = await createImageBitmap(blob);
-        thumbMap.set(idx, bmp);
-      } catch {
-        // 拉图失败时降级为 [N张图] 文字标记
-      }
-    })
-  );
+  await runWithConcurrency(sorted, 6, async (it, idx) => {
+    if (!Array.isArray(it.images) || it.images.length === 0) return;
+    try {
+      const resp = await fetch(it.images[0]);
+      if (!resp.ok) return;
+      const blob = await resp.blob();
+      const bmp = await createImageBitmap(blob);
+      thumbMap.set(idx, bmp);
+    } catch {
+      // 拉图失败时降级为 [N张图] 文字标记
+    }
+  });
 
   const tmpCanvas = new OffscreenCanvas(100, 100);
   const tctx = tmpCanvas.getContext('2d');
@@ -1094,22 +1106,20 @@ async function uploadReviewThumbnails(token, items) {
         .map((it) => (Array.isArray(it.images) && it.images[0] ? it.images[0] : ''))
         .filter(Boolean)
     )
-  ).slice(0, 40);
+  ).slice(0, 120);
 
-  await Promise.all(
-    uniqueUrls.map(async (url, idx) => {
-      try {
-        const resp = await fetch(url);
-        if (!resp.ok) return;
-        const rawBlob = await resp.blob();
-        const sqBlob = await toSquareThumbnailBlob(rawBlob, 480);
-        const key = await uploadImageToFeishu(token, sqBlob, `review_thumb_${idx}.png`);
-        urlToKey[url] = key;
-      } catch {
-        // 拉图或上传失败时自动降级为可点击原图链接
-      }
-    })
-  );
+  await runWithConcurrency(uniqueUrls, 6, async (url, idx) => {
+    try {
+      const resp = await fetch(url);
+      if (!resp.ok) return;
+      const rawBlob = await resp.blob();
+      const sqBlob = await toSquareThumbnailBlob(rawBlob, 480);
+      const key = await uploadImageToFeishu(token, sqBlob, `review_thumb_${idx}.png`);
+      urlToKey[url] = key;
+    } catch {
+      // 拉图或上传失败时自动降级为可点击原图链接
+    }
+  });
   return urlToKey;
 }
 
@@ -1444,23 +1454,31 @@ async function computeFeishuSign(timestamp, secret) {
   return btoa(String.fromCharCode(...new Uint8Array(sig)));
 }
 
-async function sendWebhook(webhookUrl, secret, payload) {
-  const body = { ...payload };
-  if (secret && secret.trim()) {
-    const ts = String(Math.floor(Date.now() / 1000));
-    body.timestamp = ts;
-    body.sign = await computeFeishuSign(ts, secret.trim());
-  }
-  const resp = await fetch(webhookUrl, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-  });
-  const data = await resp.json();
-  if (data.code !== 0 && data.StatusCode !== 0) {
+async function sendWebhook(webhookUrl, secret, payload, maxRetries = 2) {
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    const body = { ...payload };
+    if (secret && secret.trim()) {
+      const ts = String(Math.floor(Date.now() / 1000));
+      body.timestamp = ts;
+      body.sign = await computeFeishuSign(ts, secret.trim());
+    }
+    const resp = await fetch(webhookUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    const data = await resp.json();
+    if (data.code === 0 || data.StatusCode === 0) {
+      return data;
+    }
+    // 飞书自定义机器人频控限流（11232 / 9499 / HTTP 429）自动退避重试
+    const isRateLimit = resp.status === 429 || data.code === 11232 || /frequency|limit/i.test(data.msg || '');
+    if (isRateLimit && attempt < maxRetries) {
+      await new Promise((r) => setTimeout(r, 1500 * (attempt + 1)));
+      continue;
+    }
     throw new Error(`飞书 Webhook 失败: ${data.msg || JSON.stringify(data)}`);
   }
-  return data;
 }
 
 function matchRuleProvince(item, ruleProvince) {
@@ -1584,7 +1602,7 @@ async function handlePushAll({ dateStr, items, createIsolatedSheets, selectedInd
     try {
       for (const card of cards) {
         await sendWebhook(rule.webhook, rule.secret, card);
-        await new Promise((r) => setTimeout(r, 300));
+        await new Promise((r) => setTimeout(r, 500));
       }
       results.push({
         index: i,
