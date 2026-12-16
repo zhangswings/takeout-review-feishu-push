@@ -211,15 +211,19 @@ await test('精简门店名称与评价图片字段及内嵌图片卡片构建',
     { name: '河北测试', province: '河北', maxScore: 3 },
     '2026-12-16',
     [item],
-    { imgKey: 'img_v3_test_key' }
+    {
+      imgKey: 'img_v3_test_key',
+      itemImgKeys: { 'https://p0.meituan.net/sample1.jpg': 'img_v3_row_thumb' },
+    }
   );
   assert.equal(imgCards.length, 1);
-  const imgEl = imgCards[0].card.body.elements.find((e) => e.tag === 'img');
-  const tableEl = imgCards[0].card.body.elements.find((e) => e.tag === 'table');
-  assert.ok(imgEl, 'Expected embedded img element in card');
-  assert.ok(tableEl, 'Expected table list element alongside img in card');
+  const els = imgCards[0].card.body.elements;
+  const imgEl = els.find((e) => e.tag === 'img');
+  const rowSets = els.filter((e) => e.tag === 'column_set');
+  assert.ok(imgEl, 'Expected embedded summary img element in card');
+  assert.equal(rowSets.length, 2, 'Expected header + 1 data column_set row');
+  assert.equal(rowSets[1].columns[3].elements[0].img_key, 'img_v3_row_thumb');
   assert.equal(imgEl.img_key, 'img_v3_test_key');
-  assert.equal(tableEl.rows[0].comment_images, '[2张图]');
 });
 
 import { obfuscateCreds } from '../scripts/pack.mjs';

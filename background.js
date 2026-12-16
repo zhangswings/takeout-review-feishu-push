@@ -1065,7 +1065,34 @@ async function createIsolatedSheetForRule(token, rule, dateStr, matchedItems) {
   return sheetUrl;
 }
 
-function buildDetailCardsWithTable(rule, dateStr, matchedItems, { imgKey = '' } = {}) {
+async function uploadReviewThumbnails(token, items) {
+  const urlToKey = {};
+  if (!token) return urlToKey;
+  const uniqueUrls = Array.from(
+    new Set(
+      items
+        .map((it) => (Array.isArray(it.images) && it.images[0] ? it.images[0] : ''))
+        .filter(Boolean)
+    )
+  ).slice(0, 40);
+
+  await Promise.all(
+    uniqueUrls.map(async (url, idx) => {
+      try {
+        const resp = await fetch(url);
+        if (!resp.ok) return;
+        const blob = await resp.blob();
+        const key = await uploadImageToFeishu(token, blob, `review_thumb_${idx}.jpg`);
+        urlToKey[url] = key;
+      } catch {
+        // 拉图或上传失败时自动降级为可点击原图链接
+      }
+    })
+  );
+  return urlToKey;
+}
+
+function buildDetailCardsWithTable(rule, dateStr, matchedItems, { imgKey = '', itemImgKeys = {} } = {}) {
   let s1 = 0;
   let s2 = 0;
   let s3 = 0;
@@ -1105,9 +1132,12 @@ function buildDetailCardsWithTable(rule, dateStr, matchedItems, { imgKey = '' } 
     (topShops ? `\n**差评较多门店 TOP5**：\n${topShops}` : '');
 
   const targetUrl = rule._generatedSheetUrl || rule.bitableUrl;
+  const hasAnyImages =
+    Object.keys(itemImgKeys).length > 0 ||
+    matchedItems.some((it) => Array.isArray(it.images) && it.images.length > 0);
 
   const MAX_CARD_BYTES = 28000; // 飞书单卡 30KB 上限，留 ~2.7KB 安全余量（含签名字段）
-  const MAX_ROWS_PER_CARD = 50;
+  const MAX_ROWS_PER_CARD = hasAnyImages ? 15 : 50;
   const encoder = new TextEncoder();
 
   function buildSingleCard(chunk, idx, totalChunks) {
@@ -1122,32 +1152,106 @@ function buildDetailCardsWithTable(rule, dateStr, matchedItems, { imgKey = '' } 
     }
 
     if (chunk.length > 0) {
-      elements.push({
-        tag: 'table',
-        page_size: 10,
-        row_height: 'low',
-        header_style: {
-          text_align: 'left',
-          text_size: 'normal',
+      if (hasAnyImages) {
+        elements.push({
+          tag: 'column_set',
           background_style: 'grey',
-          bold: true,
-        },
-        columns: [
-          { name: 'platform_score', display_name: '平台 · 评分', data_type: 'text' },
-          { name: 'shop_info', display_name: '门店信息', data_type: 'text' },
-          { name: 'comment_text', display_name: '评价内容', data_type: 'text' },
-          { name: 'comment_images', display_name: '评价图片', data_type: 'text' },
-        ],
-        rows: chunk.map((it) => {
+          horizontal_spacing: 'small',
+          columns: [
+            { tag: 'column', width: 'weighted', weight: 2, elements: [{ tag: 'markdown', content: '**平台 · 评分**' }] },
+            { tag: 'column', width: 'weighted', weight: 3, elements: [{ tag: 'markdown', content: '**门店信息**' }] },
+            { tag: 'column', width: 'weighted', weight: 5, elements: [{ tag: 'markdown', content: '**评价内容**' }] },
+            { tag: 'column', width: 'weighted', weight: 2, elements: [{ tag: 'markdown', content: '**评价图片**' }] },
+          ],
+        });
+        chunk.forEach((it, rowIdx) => {
           const imgs = Array.isArray(it.images) ? it.images : [];
-          return {
+          const firstUrl = imgs[0] || '';
+          const thumbKey = firstUrl ? itemImgKeys[firstUrl] : '';
+          const imgElements = [];
+          if (thumbKey) {
+            imgElements.push({
+              tag: 'img',
+              img_key: thumbKey,
+              preview: true,
+              alt: { tag: 'plain_text', content: '评价图片' },
+            });
+            if (imgs.length > 1) {
+              imgElements.push({
+                tag: 'markdown',
+                content: imgs.slice(1).map((u, k) => `[图${k + 2}](${u})`).join(' '),
+              });
+            }
+          } else if (imgs.length > 0) {
+            imgElements.push({
+              tag: 'markdown',
+              content: imgs.map((u, k) => `[图${k + 1}](${u})`).join(' '),
+            });
+          } else {
+            imgElements.push({ tag: 'markdown', content: '-' });
+          }
+
+          elements.push({
+            tag: 'column_set',
+            background_style: rowIdx % 2 === 1 ? 'grey' : 'default',
+            horizontal_spacing: 'small',
+            columns: [
+              {
+                tag: 'column',
+                width: 'weighted',
+                weight: 2,
+                vertical_align: 'center',
+                elements: [{ tag: 'markdown', content: `${String(it.platform || '-')} · **${it.score}分**` }],
+              },
+              {
+                tag: 'column',
+                width: 'weighted',
+                weight: 3,
+                vertical_align: 'center',
+                elements: [{ tag: 'markdown', content: it.shopDisplay || formatShopDisplay(it.shopName, it.shopCode || it.poiId) }],
+              },
+              {
+                tag: 'column',
+                width: 'weighted',
+                weight: 5,
+                vertical_align: 'center',
+                elements: [{ tag: 'markdown', content: String(it.content || '（无文字）').replace(/\n+/g, ' ').slice(0, 120) }],
+              },
+              {
+                tag: 'column',
+                width: 'weighted',
+                weight: 2,
+                vertical_align: 'center',
+                elements: imgElements,
+              },
+            ],
+          });
+        });
+      } else {
+        elements.push({
+          tag: 'table',
+          page_size: 10,
+          row_height: 'low',
+          header_style: {
+            text_align: 'left',
+            text_size: 'normal',
+            background_style: 'grey',
+            bold: true,
+          },
+          columns: [
+            { name: 'platform_score', display_name: '平台 · 评分', data_type: 'text' },
+            { name: 'shop_info', display_name: '门店信息', data_type: 'text' },
+            { name: 'comment_text', display_name: '评价内容', data_type: 'text' },
+            { name: 'comment_images', display_name: '评价图片', data_type: 'text' },
+          ],
+          rows: chunk.map((it) => ({
             platform_score: `${String(it.platform || '-')} · ${it.score}分`,
             shop_info: it.shopDisplay || formatShopDisplay(it.shopName, it.shopCode || it.poiId),
             comment_text: String(it.content || '（无文字）').replace(/\n+/g, ' ').slice(0, 120),
-            comment_images: imgs.length > 0 ? `[${imgs.length}张图]` : '-',
-          };
-        }),
-      });
+            comment_images: '-',
+          })),
+        });
+      }
     }
 
     if (imgKey && idx === totalChunks - 1) {
@@ -1418,19 +1522,27 @@ async function handlePushAll({ dateStr, items, createIsolatedSheets, selectedInd
     }
 
     let imgKey = '';
-    if (rule.mode !== 'summary' && matched.length > 0 && tenantToken && typeof OffscreenCanvas !== 'undefined') {
+    let itemImgKeys = {};
+    if (rule.mode !== 'summary' && matched.length > 0 && tenantToken) {
       try {
-        const pngBlob = await renderDetailTablePngBlob(rule, dateStr, matched);
-        imgKey = await uploadImageToFeishu(tenantToken, pngBlob, `${dateStr}_${rule.name}.png`);
+        itemImgKeys = await uploadReviewThumbnails(tenantToken, matched);
       } catch (err) {
-        console.warn(`[外卖差评推送] ${rule.name} 长图生成/上传失败，降级为表格卡片:`, err);
+        console.warn(`[外卖差评推送] ${rule.name} 评价缩略图上传失败:`, err);
+      }
+      if (typeof OffscreenCanvas !== 'undefined') {
+        try {
+          const pngBlob = await renderDetailTablePngBlob(rule, dateStr, matched);
+          imgKey = await uploadImageToFeishu(tenantToken, pngBlob, `${dateStr}_${rule.name}.png`);
+        } catch (err) {
+          console.warn(`[外卖差评推送] ${rule.name} 长图生成/上传失败:`, err);
+        }
       }
     }
 
     const cards =
       rule.mode === 'summary'
         ? [buildSummaryTableCard(ruleWithLink, dateStr, matched)]
-        : buildDetailCardsWithTable(ruleWithLink, dateStr, matched, { imgKey });
+        : buildDetailCardsWithTable(ruleWithLink, dateStr, matched, { imgKey, itemImgKeys });
 
     try {
       for (const card of cards) {
