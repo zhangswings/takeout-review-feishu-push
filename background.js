@@ -1108,6 +1108,23 @@ async function uploadReviewThumbnails(token, items) {
   return urlToKey;
 }
 
+function estimateVisualUnits(text) {
+  let units = 0;
+  for (const ch of String(text || '')) {
+    units += ch.charCodeAt(0) > 127 ? 1 : 0.55;
+  }
+  return units;
+}
+
+function estimateRowThumbSize(shopText, contentText) {
+  // 桌面端飞书卡片 2:3:5:2 列宽下，门店列约 9 字/行，评价内容列约 15 字/行
+  const shopLines = Math.max(1, Math.ceil(estimateVisualUnits(shopText) / 9));
+  const contentLines = Math.max(1, Math.ceil(estimateVisualUnits(contentText) / 15));
+  const lines = Math.max(shopLines, contentLines);
+  // 单行约 20px，每增加一行 +20px，极限封顶 72px（约 3.6 行高度）
+  return Math.min(72, Math.max(20, lines * 20));
+}
+
 function buildDetailCardsWithTable(rule, dateStr, matchedItems, { imgKey = '', itemImgKeys = {} } = {}) {
   let s1 = 0;
   let s2 = 0;
@@ -1184,13 +1201,17 @@ function buildDetailCardsWithTable(rule, dateStr, matchedItems, { imgKey = '', i
           const imgs = Array.isArray(it.images) ? it.images : [];
           const firstUrl = imgs[0] || '';
           const thumbKey = firstUrl ? itemImgKeys[firstUrl] : '';
+          const shopText = it.shopDisplay || formatShopDisplay(it.shopName, it.shopCode || it.poiId);
+          const rawText = String(it.content || '（无文字）').replace(/\n+/g, ' ').slice(0, 120);
+          const thumbSize = estimateRowThumbSize(shopText, rawText);
+
           const imgElements = [];
           if (thumbKey) {
             imgElements.push({
               tag: 'img',
               img_key: thumbKey,
               preview: true,
-              custom_width: 24,
+              custom_width: thumbSize,
               alt: { tag: 'plain_text', content: '评价图片' },
             });
           } else if (imgs.length > 0) {
@@ -1201,8 +1222,6 @@ function buildDetailCardsWithTable(rule, dateStr, matchedItems, { imgKey = '', i
           } else {
             imgElements.push({ tag: 'markdown', content: '-' });
           }
-
-          const rawText = String(it.content || '（无文字）').replace(/\n+/g, ' ').slice(0, 120);
 
           elements.push({
             tag: 'column_set',
@@ -1221,7 +1240,7 @@ function buildDetailCardsWithTable(rule, dateStr, matchedItems, { imgKey = '', i
                 width: 'weighted',
                 weight: 3,
                 vertical_align: 'center',
-                elements: [{ tag: 'markdown', content: it.shopDisplay || formatShopDisplay(it.shopName, it.shopCode || it.poiId) }],
+                elements: [{ tag: 'markdown', content: shopText }],
               },
               {
                 tag: 'column',

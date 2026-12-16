@@ -280,4 +280,17 @@ await test('真实美团 imageUrls 提取、城市自动推断与按城市汇总
   assert.equal(sorted[2].city, '衡阳');
 });
 
+await test('estimateRowThumbSize: 按门店/评价最高行数动态缩放缩略图尺寸并封顶72px', () => {
+  assert.equal(sandbox.estimateRowThumbSize('9006 襄汾店', '味道不好'), 20);
+  assert.equal(sandbox.estimateRowThumbSize('9006 襄汾店', '味道不好，菜有点凉了，而且送餐比较慢'), 40);
+  assert.equal(sandbox.estimateRowThumbSize('9006 襄汾店', '今天点的套餐里面少了一份小菜，联系门店一直没有回复，体验非常差劲'), 60);
+  assert.equal(
+    sandbox.estimateRowThumbSize(
+      '261188 湖南衡阳酃湖万达广场店',
+      '什么意思啊！点了两根淀粉肠只给一根，咋了，你家不能点两根吗？发消息更是不回的。而且送到的时候包装也破了，汤汁洒了一袋子'
+    ),
+    72
+  );
+});
+
 console.log(`\nALL ${passed} TESTS PASSED`);
