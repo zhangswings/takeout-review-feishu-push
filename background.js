@@ -1176,8 +1176,8 @@ function buildDetailCardsWithTable(rule, dateStr, matchedItems, { imgKey = '', i
           columns: [
             { tag: 'column', width: 'weighted', weight: 2, elements: [{ tag: 'markdown', content: '**平台 · 评分**' }] },
             { tag: 'column', width: 'weighted', weight: 3, elements: [{ tag: 'markdown', content: '**门店信息**' }] },
-            { tag: 'column', width: 'weighted', weight: 6, elements: [{ tag: 'markdown', content: '**评价内容**' }] },
-            { tag: 'column', width: 'weighted', weight: 1, elements: [{ tag: 'markdown', content: '**图片**' }] },
+            { tag: 'column', width: 'weighted', weight: 5, elements: [{ tag: 'markdown', content: '**评价内容**' }] },
+            { tag: 'column', width: 'weighted', weight: 2, elements: [{ tag: 'markdown', content: '**评价图片**' }] },
           ],
         });
         chunk.forEach((it, rowIdx) => {
@@ -1190,7 +1190,7 @@ function buildDetailCardsWithTable(rule, dateStr, matchedItems, { imgKey = '', i
               tag: 'img',
               img_key: thumbKey,
               preview: true,
-              custom_width: 16,
+              custom_width: 24,
               alt: { tag: 'plain_text', content: '评价图片' },
             });
           } else if (imgs.length > 0) {
@@ -1203,10 +1203,6 @@ function buildDetailCardsWithTable(rule, dateStr, matchedItems, { imgKey = '', i
           }
 
           const rawText = String(it.content || '（无文字）').replace(/\n+/g, ' ').slice(0, 120);
-          const extraLinks =
-            thumbKey && imgs.length > 1
-              ? ' ' + imgs.slice(1).map((u, k) => `[图${k + 2}](${u})`).join(' ')
-              : '';
 
           elements.push({
             tag: 'column_set',
@@ -1230,14 +1226,14 @@ function buildDetailCardsWithTable(rule, dateStr, matchedItems, { imgKey = '', i
               {
                 tag: 'column',
                 width: 'weighted',
-                weight: 6,
+                weight: 5,
                 vertical_align: 'center',
-                elements: [{ tag: 'markdown', content: rawText + extraLinks }],
+                elements: [{ tag: 'markdown', content: rawText }],
               },
               {
                 tag: 'column',
                 width: 'weighted',
-                weight: 1,
+                weight: 2,
                 vertical_align: 'center',
                 elements: imgElements,
               },
