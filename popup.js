@@ -632,15 +632,24 @@ async function runPush() {
     pushResultsMap = {};
     let sentCnt = 0;
     let errCnt = 0;
+    let disabledCnt = 0;
+    let emptyCnt = 0;
     for (const r of resp.data.results) {
       pushResultsMap[r.index] = r;
       if (r.status === 'sent') sentCnt += 1;
-      if (r.status === 'error') errCnt += 1;
+      else if (r.status === 'error') errCnt += 1;
+      else if (r.status === 'disabled_or_no_webhook') disabledCnt += 1;
+      else if (r.status === 'skipped_empty') emptyCnt += 1;
     }
 
     renderRules();
     if (errCnt > 0) {
       setBanner(`推送完成：成功 ${sentCnt} 个群，失败 ${errCnt} 个群`, 'err');
+    } else if (sentCnt === 0) {
+      setBanner(
+        `未发送任何群（${disabledCnt} 个未启用/缺Webhook，${emptyCnt} 个无匹配差评），请检查「⚙️ 配置」`,
+        'err'
+      );
     } else {
       setBanner(`全部推送成功：共发送 ${sentCnt} 个飞书群`, 'ok');
     }
