@@ -166,6 +166,25 @@ function wrapTextLines(ctx, text, maxWidth, maxLines = 4) {
   return lines.length > 0 ? lines : ['—'];
 }
 
+function cleanShopNamePopup(rawName) {
+  const raw = String(rawName || '').trim();
+  const m = raw.match(/^(.*?)\s*夸父炸串\s*[（(](.+?)[）)]\s*$/);
+  if (m) {
+    const prefix = m[1].trim();
+    const inner = m[2].trim();
+    return prefix ? `${prefix} ${inner}` : inner;
+  }
+  return raw.replace(/夸父炸串\s*[（(]?/, '').replace(/[）)]$/, '').trim() || raw;
+}
+
+function formatShopDisplayPopup(it) {
+  if (it.shopDisplay) return it.shopDisplay;
+  const cleaned = cleanShopNamePopup(it.shopName);
+  const code = String(it.shopCode || it.poiId || '').trim();
+  if (!code || /^\d{3,}/.test(cleaned) || cleaned.startsWith(code)) return cleaned;
+  return `${code} ${cleaned}`;
+}
+
 async function renderTablePngBlob(rule, dateStr, items) {
   let scale = 2;
   const W = 980;
@@ -173,30 +192,49 @@ async function renderTablePngBlob(rule, dateStr, items) {
   const headerH = 86;
   const theadH = 38;
   const footerH = 34;
-  const MAX_PNG_ROWS = 180;
+  const MAX_PNG_ROWS = 120;
+
+  const sortedAll = [...items].sort((a, b) => Number(a.score) - Number(b.score));
+  const truncated = sortedAll.length > MAX_PNG_ROWS;
+  const sorted = truncated ? sortedAll.slice(0, MAX_PNG_ROWS) : sortedAll;
+
+  // 并发拉取每条评价首张图片缩略图
+  const thumbMap = new Map();
+  await Promise.all(
+    sorted.map(async (it, idx) => {
+      if (!Array.isArray(it.images) || it.images.length === 0) return;
+      try {
+        const resp = await fetch(it.images[0]);
+        if (!resp.ok) return;
+        const blob = await resp.blob();
+        const bmp = await createImageBitmap(blob);
+        thumbMap.set(idx, bmp);
+      } catch {
+        // 拉图失败时降级为文字标记
+      }
+    })
+  );
 
   // 预计算每行高度
   const tmpCanvas = document.createElement('canvas');
   const tctx = tmpCanvas.getContext('2d');
   tctx.font = '13px -apple-system, "PingFang SC", sans-serif';
 
+  // 精简 4 列：平台+评分 | 门店信息 | 评价内容 | 评价图片
   const cols = [
-    { title: '#', x: padX, w: 42 },
-    { title: '平台', x: padX + 42, w: 96 },
-    { title: '关联门店', x: padX + 138, w: 290 },
-    { title: '评分', x: padX + 428, w: 66 },
-    { title: '评价内容', x: padX + 494, w: W - padX * 2 - 494 },
+    { title: '平台 · 评分', x: padX, w: 136 },
+    { title: '门店信息', x: padX + 136, w: 240 },
+    { title: '评价内容', x: padX + 376, w: 454 },
+    { title: '评价图片', x: padX + 830, w: W - padX * 2 - 830 },
   ];
 
-  const sortedAll = [...items].sort((a, b) => Number(a.score) - Number(b.score));
-  const truncated = sortedAll.length > MAX_PNG_ROWS;
-  const sorted = truncated ? sortedAll.slice(0, MAX_PNG_ROWS) : sortedAll;
   const rowMetas = sorted.map((it, idx) => {
-    const shopLines = wrapTextLines(tctx, it.shopName, cols[2].w - 16, 2);
-    const contentLines = wrapTextLines(tctx, it.content || '（无文字评价）', cols[4].w - 16, 3);
+    const shopLines = wrapTextLines(tctx, formatShopDisplayPopup(it), cols[1].w - 16, 2);
+    const contentLines = wrapTextLines(tctx, it.content || '（无文字评价）', cols[2].w - 16, 3);
+    const hasThumb = thumbMap.has(idx);
     const maxL = Math.max(shopLines.length, contentLines.length, 1);
-    const rowH = Math.max(36, maxL * 20 + 16);
-    return { it, idx: idx + 1, shopLines, contentLines, rowH };
+    const rowH = Math.max(hasThumb ? 64 : 42, maxL * 20 + 16);
+    return { it, idx, shopLines, contentLines, rowH };
   });
 
   const totalRowsH = rowMetas.reduce((acc, r) => acc + r.rowH, 0);
@@ -233,7 +271,7 @@ async function renderTablePngBlob(rule, dateStr, items) {
 
   ctx.fillStyle = '#ffffff';
   ctx.font = 'bold 20px -apple-system, "PingFang SC", sans-serif';
-  ctx.fillText(`${rule.name}｜${dateStr} 外卖差评明细（共 ${sorted.length} 条）`, padX, 36);
+  ctx.fillText(`${rule.name}｜${dateStr} 外卖差评明细（共 ${sortedAll.length} 条）`, padX, 36);
 
   ctx.fillStyle = 'rgba(255,255,255,0.84)';
   ctx.font = '13px -apple-system, "PingFang SC", sans-serif';
@@ -262,56 +300,56 @@ async function renderTablePngBlob(rule, dateStr, items) {
     ctx.fillStyle = i % 2 === 1 ? '#f8fafc' : '#ffffff';
     ctx.fillRect(0, y, W, rowH);
 
-    // 序号
-    ctx.fillStyle = '#64748b';
-    ctx.font = '12.5px -apple-system, "PingFang SC", sans-serif';
-    ctx.fillText(String(idx), cols[0].x + 8, y + 23);
-
-    // 平台标签
-    const pText = String(it.platform || '其他');
-    let pBg = '#e2e8f0';
-    let pFg = '#334155';
-    if (pText.includes('美团') || pText.includes('拼好饭')) {
-      pBg = '#fef3c7';
-      pFg = '#92400e';
-    } else if (pText.includes('淘宝') || pText.includes('饿了么')) {
-      pBg = '#dbeafe';
-      pFg = '#1e40af';
-    } else if (pText.includes('京东')) {
-      pBg = '#fee2e2';
-      pFg = '#991b1b';
-    }
-    ctx.fillStyle = pBg;
+    // 第1列：平台 + 评分
+    const sc = Number(it.score);
+    const pShort = String(it.platform || '其他').slice(0, 5);
+    ctx.fillStyle = sc <= 1 ? '#fee2e2' : sc === 2 ? '#ffedd5' : '#fef3c7';
     ctx.beginPath();
-    ctx.roundRect(cols[1].x + 6, y + 9, 80, 22, 6);
+    ctx.roundRect(cols[0].x + 6, y + 10, 118, 24, 6);
     ctx.fill();
-    ctx.fillStyle = pFg;
-    ctx.font = 'bold 11.5px -apple-system, "PingFang SC", sans-serif';
-    ctx.fillText(pText.slice(0, 5), cols[1].x + 14, y + 24);
+    ctx.fillStyle = sc <= 1 ? '#b91c1c' : sc === 2 ? '#c2410c' : '#92400e';
+    ctx.font = 'bold 12px -apple-system, "PingFang SC", sans-serif';
+    ctx.fillText(`${pShort} · ${sc}分`, cols[0].x + 14, y + 26);
 
-    // 门店名
+    // 第2列：门店信息（编号 + 精简门店名）
     ctx.fillStyle = '#0f172a';
-    ctx.font = '13px -apple-system, "PingFang SC", sans-serif';
+    ctx.font = 'bold 13px -apple-system, "PingFang SC", sans-serif';
     shopLines.forEach((ln, li) => {
-      ctx.fillText(ln, cols[2].x + 8, y + 23 + li * 20);
+      ctx.fillText(ln, cols[1].x + 8, y + 24 + li * 20);
     });
 
-    // 评分徽标
-    const sc = Number(it.score);
-    ctx.fillStyle = sc === 1 ? '#fee2e2' : sc === 2 ? '#ffedd5' : '#f1f5f9';
-    ctx.beginPath();
-    ctx.roundRect(cols[3].x + 6, y + 9, 46, 22, 6);
-    ctx.fill();
-    ctx.fillStyle = sc === 1 ? '#b91c1c' : sc === 2 ? '#c2410c' : '#475569';
-    ctx.font = 'bold 12px -apple-system, "PingFang SC", sans-serif';
-    ctx.fillText(`${sc}分`, cols[3].x + 15, y + 24);
-
-    // 评价内容
+    // 第3列：评价内容
     ctx.fillStyle = '#334155';
     ctx.font = '13px -apple-system, "PingFang SC", sans-serif';
     contentLines.forEach((ln, li) => {
-      ctx.fillText(ln, cols[4].x + 8, y + 23 + li * 20);
+      ctx.fillText(ln, cols[2].x + 8, y + 24 + li * 20);
     });
+
+    // 第4列：评价图片
+    const bmp = thumbMap.get(idx);
+    const imgs = Array.isArray(it.images) ? it.images : [];
+    if (bmp) {
+      const box = 48;
+      const imgX = cols[3].x + 14;
+      const imgY = y + Math.floor((rowH - box) / 2);
+      ctx.drawImage(bmp, imgX, imgY, box, box);
+      if (imgs.length > 1) {
+        ctx.fillStyle = 'rgba(0,0,0,0.65)';
+        ctx.fillRect(imgX + 22, imgY + 30, 26, 18);
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 11px -apple-system, "PingFang SC", sans-serif';
+        ctx.fillText(`+${imgs.length - 1}`, imgX + 26, imgY + 43);
+      }
+      bmp.close();
+    } else if (imgs.length > 0) {
+      ctx.fillStyle = '#2563eb';
+      ctx.font = '12px -apple-system, "PingFang SC", sans-serif';
+      ctx.fillText(`[${imgs.length}张图]`, cols[3].x + 12, y + 26);
+    } else {
+      ctx.fillStyle = '#94a3b8';
+      ctx.font = '13px -apple-system, "PingFang SC", sans-serif';
+      ctx.fillText('-', cols[3].x + 34, y + 26);
+    }
 
     // 底部分割线
     ctx.strokeStyle = '#e2e8f0';

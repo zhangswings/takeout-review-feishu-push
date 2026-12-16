@@ -190,4 +190,31 @@ await test('handleFetchComments: 拒绝拉取今日以后的未来日期', async
   );
 });
 
+await test('精简门店名称与评价图片字段及内嵌图片卡片构建', () => {
+  const item = sandbox.normalizeItem({
+    wmPoiType: 'meituan',
+    poiName: '2149夸父炸串（河北保定涞源广平大街店）',
+    commentTime: '2026/12/16',
+    score: 1,
+    commentContent: '包装破损',
+    commentTypeStr: '美团外卖',
+    poiId: '601581283',
+    commentPics: ['https://p0.meituan.net/sample1.jpg', 'https://p1.meituan.net/sample2.jpg'],
+  });
+  assert.equal(item.shopName, '2149 河北保定涞源广平大街店');
+  assert.equal(item.shopDisplay, '2149 河北保定涞源广平大街店');
+  assert.equal(item.images.length, 2);
+
+  const imgCards = sandbox.buildDetailCardsWithTable(
+    { name: '河北测试', province: '河北', maxScore: 3 },
+    '2026-12-16',
+    [item],
+    { imgKey: 'img_v3_test_key' }
+  );
+  assert.equal(imgCards.length, 1);
+  const imgEl = imgCards[0].card.body.elements.find((e) => e.tag === 'img');
+  assert.ok(imgEl, 'Expected embedded img element in card');
+  assert.equal(imgEl.img_key, 'img_v3_test_key');
+});
+
 console.log(`\nALL ${passed} TESTS PASSED`);

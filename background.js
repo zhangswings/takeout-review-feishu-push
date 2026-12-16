@@ -339,20 +339,73 @@ function extractScore(raw) {
   return 0;
 }
 
+function cleanShopName(rawName) {
+  const raw = String(rawName || '').trim();
+  const m = raw.match(/^(.*?)\s*夸父炸串\s*[（(](.+?)[）)]\s*$/);
+  if (m) {
+    const prefix = m[1].trim();
+    const inner = m[2].trim();
+    return prefix ? `${prefix} ${inner}` : inner;
+  }
+  return raw.replace(/夸父炸串\s*[（(]?/, '').replace(/[）)]$/, '').trim() || raw;
+}
+
+function formatShopDisplay(rawName, shopCode) {
+  const cleaned = cleanShopName(rawName);
+  const code = String(shopCode || '').trim();
+  if (!code) return cleaned;
+  if (/^\d{3,}/.test(cleaned) || cleaned.startsWith(code)) return cleaned;
+  return `${code} ${cleaned}`;
+}
+
+function extractCommentImages(raw) {
+  const candidates =
+    raw.commentPics ||
+    raw.picUrls ||
+    raw.pictures ||
+    raw.imgUrls ||
+    raw.images ||
+    raw.commentImages ||
+    raw.mediaList ||
+    [];
+  if (typeof candidates === 'string') {
+    return candidates
+      .split(/[,;\s]+/)
+      .map((s) => s.trim())
+      .filter((s) => /^https?:\/\//i.test(s));
+  }
+  if (!Array.isArray(candidates)) return [];
+  return candidates
+    .map((item) => {
+      if (typeof item === 'string') return item.trim();
+      if (item && typeof item === 'object') {
+        return (item.url || item.picUrl || item.imgUrl || item.src || '').trim();
+      }
+      return '';
+    })
+    .filter((u) => /^https?:\/\//i.test(u));
+}
+
 function normalizeItem(raw) {
-  const shopName = raw.poiName || raw.shopName || raw.wmPoiName || raw.storeName || `门店(${raw.poiId || ''})`;
+  const rawShopName = raw.poiName || raw.shopName || raw.wmPoiName || raw.storeName || `门店(${raw.poiId || ''})`;
+  const shopCode = String(raw.poiCode || raw.shopCode || raw.storeCode || raw.shopNo || raw.poiId || raw.wmPoiId || '').trim();
+  const shopName = cleanShopName(rawShopName);
+  const shopDisplay = formatShopDisplay(rawShopName, shopCode);
   const city = raw.cityName || raw.city || '';
   const explicitProv = raw.provinceName || raw.province || raw.poiProvince || raw.regionName || '';
-  const inferred = inferProvinceFromText(`${explicitProv} ${city} ${shopName}`);
+  const inferred = inferProvinceFromText(`${explicitProv} ${city} ${rawShopName}`);
   return {
     province: explicitProv || inferred || '未知省份',
     city,
+    shopCode,
     shopName,
+    shopDisplay,
     poiId: raw.poiId || raw.wmPoiId || '',
     platform: extractPlatform(raw),
     score: extractScore(raw),
     content: raw.commentContent || raw.content || raw.comment || '（无文字评价）',
     commentTime: raw.commentTime || raw.commentTimeStr || raw.createTimeStr || raw.commentDate || '',
+    images: extractCommentImages(raw),
   };
 }
 
@@ -447,7 +500,7 @@ async function getTenantAccessToken(appId, appSecret) {
 
 function buildCsvString(dateStr, matchedItems) {
   const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-  const header = ['评价日期', '外卖平台', '省份', '城市', '关联门店', '外卖门店ID', '商家评分', '评价内容'];
+  const header = ['评价日期', '外卖平台', '省份', '城市', '门店信息', '外卖门店ID', '商家评分', '评价内容', '评价图片'];
   const lines = [
     header.map(esc).join(','),
     ...matchedItems.map((it) =>
@@ -460,12 +513,233 @@ function buildCsvString(dateStr, matchedItems) {
         it.poiId,
         it.score,
         it.content,
+        Array.isArray(it.images) && it.images.length > 0 ? it.images.join(' | ') : '',
       ]
         .map(esc)
         .join(',')
     ),
   ];
   return '\uFEFF' + lines.join('\n');
+}
+
+async function uploadImageToFeishu(token, pngBlob, fileName) {
+  const form = new FormData();
+  form.append('image_type', 'message');
+  form.append('image', pngBlob, fileName);
+
+  const resp = await fetch('https://open.feishu.cn/open-apis/im/v1/images', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}` },
+    body: form,
+  });
+  const data = await resp.json();
+  if (data.code !== 0 || !data.data?.image_key) {
+    throw new Error(`上传飞书图片失败: ${data.msg || JSON.stringify(data)}`);
+  }
+  return data.data.image_key;
+}
+
+function wrapCanvasTextLines(ctx, text, maxWidth, maxLines = 3) {
+  const chars = Array.from(String(text || '').replace(/\s+/g, ' ').trim());
+  const lines = [];
+  let cur = '';
+  for (let i = 0; i < chars.length; i++) {
+    const next = cur + chars[i];
+    if (ctx.measureText(next).width > maxWidth && cur) {
+      lines.push(cur);
+      cur = chars[i];
+      if (lines.length >= maxLines) {
+        lines[maxLines - 1] = lines[maxLines - 1].slice(0, -1) + '…';
+        return lines;
+      }
+    } else {
+      cur = next;
+    }
+  }
+  if (cur && lines.length < maxLines) lines.push(cur);
+  return lines.length > 0 ? lines : ['—'];
+}
+
+async function renderDetailTablePngBlob(rule, dateStr, items) {
+  if (typeof OffscreenCanvas === 'undefined') {
+    throw new Error('当前环境不支持 OffscreenCanvas');
+  }
+  let scale = 2;
+  const W = 980;
+  const padX = 24;
+  const headerH = 86;
+  const theadH = 38;
+  const footerH = 34;
+  const MAX_PNG_ROWS = 120;
+
+  const sortedAll = [...items].sort((a, b) => Number(a.score) - Number(b.score));
+  const truncated = sortedAll.length > MAX_PNG_ROWS;
+  const sorted = truncated ? sortedAll.slice(0, MAX_PNG_ROWS) : sortedAll;
+
+  // 并发拉取每条评价首张图片缩略图
+  const thumbMap = new Map();
+  await Promise.all(
+    sorted.map(async (it, idx) => {
+      if (!Array.isArray(it.images) || it.images.length === 0) return;
+      try {
+        const resp = await fetch(it.images[0]);
+        if (!resp.ok) return;
+        const blob = await resp.blob();
+        const bmp = await createImageBitmap(blob);
+        thumbMap.set(idx, bmp);
+      } catch {
+        // 拉图失败时降级为 [N张图] 文字标记
+      }
+    })
+  );
+
+  const tmpCanvas = new OffscreenCanvas(100, 100);
+  const tctx = tmpCanvas.getContext('2d');
+  tctx.font = '13px -apple-system, "PingFang SC", sans-serif';
+
+  // 精简 4 列：平台+评分 | 门店信息 | 评价内容 | 评价图片
+  const cols = [
+    { title: '平台 · 评分', x: padX, w: 136 },
+    { title: '门店信息', x: padX + 136, w: 240 },
+    { title: '评价内容', x: padX + 376, w: 454 },
+    { title: '评价图片', x: padX + 830, w: W - padX * 2 - 830 },
+  ];
+
+  const rowMetas = sorted.map((it, idx) => {
+    const shopText = it.shopDisplay || formatShopDisplay(it.shopName, it.shopCode || it.poiId);
+    const shopLines = wrapCanvasTextLines(tctx, shopText, cols[1].w - 16, 2);
+    const contentLines = wrapCanvasTextLines(tctx, it.content || '（无文字评价）', cols[2].w - 16, 3);
+    const hasThumb = thumbMap.has(idx);
+    const maxL = Math.max(shopLines.length, contentLines.length, 1);
+    const rowH = Math.max(hasThumb ? 64 : 42, maxL * 20 + 16);
+    return { it, idx, shopLines, contentLines, rowH };
+  });
+
+  const totalRowsH = rowMetas.reduce((acc, r) => acc + r.rowH, 0);
+  const H = headerH + theadH + totalRowsH + footerH + 16;
+  if (H * scale > 30000) scale = 1;
+
+  const canvas = new OffscreenCanvas(W * scale, H * scale);
+  const ctx = canvas.getContext('2d');
+  ctx.scale(scale, scale);
+
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, W, H);
+
+  const grad = ctx.createLinearGradient(0, 0, W, headerH);
+  grad.addColorStop(0, '#10253A');
+  grad.addColorStop(1, '#17557F');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, W, headerH);
+
+  let s1 = 0, s2 = 0, s3 = 0;
+  const platMap = {};
+  for (const it of sorted) {
+    const sc = Number(it.score);
+    if (sc === 1) s1++;
+    else if (sc === 2) s2++;
+    else if (sc === 3) s3++;
+    platMap[it.platform] = (platMap[it.platform] || 0) + 1;
+  }
+  const platStr = Object.entries(platMap).map(([k, v]) => `${k} ${v}`).join(' · ');
+
+  ctx.fillStyle = '#ffffff';
+  ctx.font = 'bold 20px -apple-system, "PingFang SC", sans-serif';
+  ctx.fillText(`${rule.name}｜${dateStr} 外卖差评明细（共 ${sortedAll.length} 条）`, padX, 36);
+
+  ctx.fillStyle = 'rgba(255,255,255,0.84)';
+  ctx.font = '13px -apple-system, "PingFang SC", sans-serif';
+  ctx.fillText(`评分分布：1分 ${s1} · 2分 ${s2} · 3分 ${s3}    ｜    平台分布：${platStr || '暂无'}`, padX, 64);
+
+  let y = headerH;
+  ctx.fillStyle = '#f1f5f9';
+  ctx.fillRect(0, y, W, theadH);
+  ctx.strokeStyle = '#cbd5e1';
+  ctx.beginPath();
+  ctx.moveTo(0, y + theadH);
+  ctx.lineTo(W, y + theadH);
+  ctx.stroke();
+
+  ctx.fillStyle = '#334155';
+  ctx.font = 'bold 13px -apple-system, "PingFang SC", sans-serif';
+  for (const c of cols) {
+    ctx.fillText(c.title, c.x + 8, y + 24);
+  }
+  y += theadH;
+
+  for (let i = 0; i < rowMetas.length; i++) {
+    const { it, idx, shopLines, contentLines, rowH } = rowMetas[i];
+    ctx.fillStyle = i % 2 === 1 ? '#f8fafc' : '#ffffff';
+    ctx.fillRect(0, y, W, rowH);
+
+    // 第1列：平台 + 评分
+    const sc = Number(it.score);
+    const pShort = String(it.platform || '其他').slice(0, 5);
+    ctx.fillStyle = sc <= 1 ? '#fee2e2' : sc === 2 ? '#ffedd5' : '#fef3c7';
+    ctx.beginPath();
+    ctx.roundRect(cols[0].x + 6, y + 10, 118, 24, 6);
+    ctx.fill();
+    ctx.fillStyle = sc <= 1 ? '#b91c1c' : sc === 2 ? '#c2410c' : '#92400e';
+    ctx.font = 'bold 12px -apple-system, "PingFang SC", sans-serif';
+    ctx.fillText(`${pShort} · ${sc}分`, cols[0].x + 14, y + 26);
+
+    // 第2列：门店信息（编号 + 精简门店名）
+    ctx.fillStyle = '#0f172a';
+    ctx.font = 'bold 13px -apple-system, "PingFang SC", sans-serif';
+    shopLines.forEach((ln, li) => {
+      ctx.fillText(ln, cols[1].x + 8, y + 24 + li * 20);
+    });
+
+    // 第3列：评价内容
+    ctx.fillStyle = '#334155';
+    ctx.font = '13px -apple-system, "PingFang SC", sans-serif';
+    contentLines.forEach((ln, li) => {
+      ctx.fillText(ln, cols[2].x + 8, y + 24 + li * 20);
+    });
+
+    // 第4列：评价图片
+    const bmp = thumbMap.get(idx);
+    const imgs = Array.isArray(it.images) ? it.images : [];
+    if (bmp) {
+      const box = 48;
+      const imgX = cols[3].x + 14;
+      const imgY = y + Math.floor((rowH - box) / 2);
+      ctx.drawImage(bmp, imgX, imgY, box, box);
+      if (imgs.length > 1) {
+        ctx.fillStyle = 'rgba(0,0,0,0.65)';
+        ctx.fillRect(imgX + 22, imgY + 30, 26, 18);
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 11px -apple-system, "PingFang SC", sans-serif';
+        ctx.fillText(`+${imgs.length - 1}`, imgX + 26, imgY + 43);
+      }
+      bmp.close();
+    } else if (imgs.length > 0) {
+      ctx.fillStyle = '#2563eb';
+      ctx.font = '12px -apple-system, "PingFang SC", sans-serif';
+      ctx.fillText(`[${imgs.length}张图]`, cols[3].x + 12, y + 26);
+    } else {
+      ctx.fillStyle = '#94a3b8';
+      ctx.font = '13px -apple-system, "PingFang SC", sans-serif';
+      ctx.fillText('-', cols[3].x + 34, y + 26);
+    }
+
+    ctx.strokeStyle = '#e2e8f0';
+    ctx.beginPath();
+    ctx.moveTo(0, y + rowH);
+    ctx.lineTo(W, y + rowH);
+    ctx.stroke();
+
+    y += rowH;
+  }
+
+  ctx.fillStyle = '#94a3b8';
+  ctx.font = '11.5px -apple-system, "PingFang SC", sans-serif';
+  const footNote = truncated
+    ? `外卖差评飞书推送助手 · 生成日期 ${dateStr}（全量 ${sortedAll.length} 条，长图展示前 ${MAX_PNG_ROWS} 条）`
+    : `外卖差评飞书推送助手 · 生成日期 ${dateStr}`;
+  ctx.fillText(footNote, padX, H - 14);
+
+  return await canvas.convertToBlob({ type: 'image/png' });
 }
 
 async function uploadAndSendCsvToGroup(token, chatId, ruleName, dateStr, matchedItems) {
@@ -594,7 +868,7 @@ async function createIsolatedSheetForRule(token, rule, dateStr, matchedItems) {
   return sheetUrl;
 }
 
-function buildDetailCardsWithTable(rule, dateStr, matchedItems) {
+function buildDetailCardsWithTable(rule, dateStr, matchedItems, { imgKey = '' } = {}) {
   let s1 = 0;
   let s2 = 0;
   let s3 = 0;
@@ -610,7 +884,7 @@ function buildDetailCardsWithTable(rule, dateStr, matchedItems) {
     const plat = it.platform || '其他平台';
     platMap[plat] = (platMap[plat] || 0) + 1;
 
-    const shop = it.shopName || '未知门店';
+    const shop = it.shopDisplay || formatShopDisplay(it.shopName, it.shopCode || it.poiId) || '未知门店';
     shopMap[shop] = (shopMap[shop] || 0) + 1;
   }
 
@@ -634,6 +908,44 @@ function buildDetailCardsWithTable(rule, dateStr, matchedItems) {
     (topShops ? `\n**差评较多门店 TOP5**：\n${topShops}` : '');
 
   const targetUrl = rule._generatedSheetUrl || rule.bitableUrl;
+
+  // 若已生成并上传 4 列明细长图，则直接发送「摘要 + 内嵌长图」单张卡片
+  if (imgKey) {
+    const elements = [
+      { tag: 'markdown', content: summaryMarkdown },
+      {
+        tag: 'img',
+        img_key: imgKey,
+        preview: true,
+        alt: { tag: 'plain_text', content: `${rule.name}｜${dateStr} 外卖差评明细图` },
+      },
+    ];
+    if (targetUrl) {
+      elements.push({
+        tag: 'button',
+        text: { tag: 'plain_text', content: '打开完整差评明细表' },
+        type: 'primary',
+        behaviors: [{ type: 'open_url', default_url: targetUrl }],
+      });
+    }
+    return [
+      {
+        msg_type: 'interactive',
+        card: {
+          schema: '2.0',
+          header: {
+            template: matchedItems.length > 0 ? 'red' : 'green',
+            title: {
+              tag: 'plain_text',
+              content: `📢 ${rule.name}｜${dateStr} 外卖差评汇总与明细（${matchedItems.length}条）`,
+            },
+          },
+          body: { elements },
+        },
+      },
+    ];
+  }
+
   const MAX_CARD_BYTES = 28000; // 飞书单卡 30KB 上限，留 ~2.7KB 安全余量（含签名字段）
   const MAX_ROWS_PER_CARD = 50;
   const encoder = new TextEncoder();
@@ -661,17 +973,20 @@ function buildDetailCardsWithTable(rule, dateStr, matchedItems) {
           bold: true,
         },
         columns: [
-          { name: 'platform', display_name: '平台', data_type: 'text' },
-          { name: 'city_shop', display_name: '城市 / 门店', data_type: 'text' },
-          { name: 'score', display_name: '评分', data_type: 'text' },
+          { name: 'platform_score', display_name: '平台 · 评分', data_type: 'text' },
+          { name: 'shop_info', display_name: '门店信息', data_type: 'text' },
           { name: 'comment_text', display_name: '评价内容', data_type: 'text' },
+          { name: 'comment_images', display_name: '评价图片', data_type: 'text' },
         ],
-        rows: chunk.map((it) => ({
-          platform: String(it.platform || '-'),
-          city_shop: `${it.city ? it.city + ' · ' : ''}${it.shopName}`,
-          score: `${it.score}分`,
-          comment_text: String(it.content || '（无文字）').replace(/\n+/g, ' ').slice(0, 120),
-        })),
+        rows: chunk.map((it) => {
+          const imgs = Array.isArray(it.images) ? it.images : [];
+          return {
+            platform_score: `${String(it.platform || '-')} · ${it.score}分`,
+            shop_info: it.shopDisplay || formatShopDisplay(it.shopName, it.shopCode || it.poiId),
+            comment_text: String(it.content || '（无文字）').replace(/\n+/g, ' ').slice(0, 120),
+            comment_images: imgs.length > 0 ? `[${imgs.length}张图]` : '-',
+          };
+        }),
       });
     }
 
@@ -857,9 +1172,14 @@ async function handlePushAll({ dateStr, items, createIsolatedSheets, selectedInd
 
   let tenantToken = '';
   let sheetMode = false;
-  if (createIsolatedSheets && bitable.appId && bitable.appSecret) {
-    tenantToken = await getTenantAccessToken(bitable.appId, bitable.appSecret);
-    sheetMode = true;
+  if (bitable.appId && bitable.appSecret) {
+    try {
+      tenantToken = await getTenantAccessToken(bitable.appId, bitable.appSecret);
+      if (createIsolatedSheets) sheetMode = true;
+    } catch (err) {
+      if (createIsolatedSheets) throw err;
+      console.warn('[外卖差评推送] 获取飞书 token 失败，将降级为纯文本表格卡片:', err);
+    }
   }
 
   const itemsToUse = items.map((it) => {
@@ -927,10 +1247,20 @@ async function handlePushAll({ dateStr, items, createIsolatedSheets, selectedInd
       }
     }
 
+    let imgKey = '';
+    if (rule.mode !== 'summary' && matched.length > 0 && tenantToken && typeof OffscreenCanvas !== 'undefined') {
+      try {
+        const pngBlob = await renderDetailTablePngBlob(rule, dateStr, matched);
+        imgKey = await uploadImageToFeishu(tenantToken, pngBlob, `${dateStr}_${rule.name}.png`);
+      } catch (err) {
+        console.warn(`[外卖差评推送] ${rule.name} 长图生成/上传失败，降级为表格卡片:`, err);
+      }
+    }
+
     const cards =
       rule.mode === 'summary'
         ? [buildSummaryTableCard(ruleWithLink, dateStr, matched)]
-        : buildDetailCardsWithTable(ruleWithLink, dateStr, matched);
+        : buildDetailCardsWithTable(ruleWithLink, dateStr, matched, { imgKey });
 
     try {
       for (const card of cards) {
