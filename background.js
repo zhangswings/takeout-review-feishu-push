@@ -1737,8 +1737,7 @@ async function handlePushAll({ dateStr, items, createIsolatedSheets, selectedInd
             matched
           );
         } catch (err) {
-          results.push({ index: i, name: rule.name, status: 'error', count: matched.length, error: err.message });
-          continue;
+          console.warn(`[外卖差评推送] ${rule.name} 创建在线表格失败，继续推送飞书卡片:`, err);
         }
       }
     }

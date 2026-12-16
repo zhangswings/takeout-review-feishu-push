@@ -623,7 +623,7 @@ async function runPush() {
       payload: {
         dateStr: dateInput.value,
         items: cachedItems,
-        createIsolatedSheets: true,
+        createIsolatedSheets: false,
         selectedIndices: Array.from(selectedIndices),
       },
     });
