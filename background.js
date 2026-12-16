@@ -1065,6 +1065,21 @@ async function createIsolatedSheetForRule(token, rule, dateStr, matchedItems) {
   return sheetUrl;
 }
 
+async function toSquareThumbnailBlob(blob, size = 240) {
+  if (typeof OffscreenCanvas === 'undefined' || typeof createImageBitmap === 'undefined') {
+    return blob;
+  }
+  const bmp = await createImageBitmap(blob);
+  const side = Math.min(bmp.width, bmp.height);
+  const sx = Math.floor((bmp.width - side) / 2);
+  const sy = Math.floor((bmp.height - side) / 2);
+  const canvas = new OffscreenCanvas(size, size);
+  const ctx = canvas.getContext('2d');
+  ctx.drawImage(bmp, sx, sy, side, side, 0, 0, size, size);
+  bmp.close();
+  return await canvas.convertToBlob({ type: 'image/png' });
+}
+
 async function uploadReviewThumbnails(token, items) {
   const urlToKey = {};
   if (!token) return urlToKey;
@@ -1081,8 +1096,9 @@ async function uploadReviewThumbnails(token, items) {
       try {
         const resp = await fetch(url);
         if (!resp.ok) return;
-        const blob = await resp.blob();
-        const key = await uploadImageToFeishu(token, blob, `review_thumb_${idx}.jpg`);
+        const rawBlob = await resp.blob();
+        const sqBlob = await toSquareThumbnailBlob(rawBlob, 240);
+        const key = await uploadImageToFeishu(token, sqBlob, `review_thumb_${idx}.png`);
         urlToKey[url] = key;
       } catch {
         // 拉图或上传失败时自动降级为可点击原图链接
@@ -1155,7 +1171,6 @@ function buildDetailCardsWithTable(rule, dateStr, matchedItems, { imgKey = '', i
       if (hasAnyImages) {
         elements.push({
           tag: 'column_set',
-          flex_mode: 'none',
           background_style: 'grey',
           horizontal_spacing: 'small',
           columns: [
@@ -1195,7 +1210,6 @@ function buildDetailCardsWithTable(rule, dateStr, matchedItems, { imgKey = '', i
 
           elements.push({
             tag: 'column_set',
-            flex_mode: 'none',
             background_style: rowIdx % 2 === 1 ? 'grey' : 'default',
             horizontal_spacing: 'small',
             columns: [
