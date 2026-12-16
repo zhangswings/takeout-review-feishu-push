@@ -13,10 +13,12 @@ const bgCode = fs.readFileSync(path.join(rootDir, 'background.js'), 'utf8');
 const sandbox = {
   console,
   TextEncoder,
+  TextDecoder,
   Blob,
   FormData: class {},
   URL,
   btoa: (str) => Buffer.from(str, 'binary').toString('base64'),
+  atob: (b64) => Buffer.from(b64, 'base64').toString('binary'),
   crypto: {
     subtle: crypto.webcrypto.subtle,
   },
@@ -215,6 +217,20 @@ await test('精简门店名称与评价图片字段及内嵌图片卡片构建',
   const imgEl = imgCards[0].card.body.elements.find((e) => e.tag === 'img');
   assert.ok(imgEl, 'Expected embedded img element in card');
   assert.equal(imgEl.img_key, 'img_v3_test_key');
+});
+
+import { encryptFeishuBundle } from '../scripts/encrypt-secret.mjs';
+
+await test('encryptFeishuBundle + decryptFeishuBundle: 正确口令可解密，错误口令报错', async () => {
+  const bundle = encryptFeishuBundle('cli_test_app', 'sec_test_123456', 'kuafu2026');
+  const decrypted = await sandbox.decryptFeishuBundle('kuafu2026', bundle);
+  assert.equal(decrypted.appId, 'cli_test_app');
+  assert.equal(decrypted.appSecret, 'sec_test_123456');
+
+  await assert.rejects(
+    () => sandbox.decryptFeishuBundle('wrong_pass', bundle),
+    /团队激活口令错误/
+  );
 });
 
 console.log(`\nALL ${passed} TESTS PASSED`);

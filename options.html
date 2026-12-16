@@ -383,8 +383,13 @@
       </div>
 
       <div class="card">
-        <h2>飞书自建应用凭证（可选 · 用于直传群 CSV 文件或独立在线表格）</h2>
-        <p class="card-sub">仅用群卡片原生表格时无需填写；若需自动生成隔离电子表格或直接向群发送 CSV 文件，请填写飞书自建应用凭证。</p>
+        <h2>飞书自建应用凭证（用于推送 4 列长图卡片）</h2>
+        <p class="card-sub">输入团队激活口令即可自动解锁内置飞书应用凭证，无需手动查找 App ID / Secret；也可自行填写覆盖。</p>
+        <div style="display:flex;gap:8px;align-items:center;margin-bottom:12px;">
+          <input type="password" id="teamPassphrase" placeholder="输入团队激活口令" style="flex:1;max-width:260px;">
+          <button type="button" id="btnUnlockCreds" class="btn-secondary">口令激活</button>
+          <span id="unlockStatus" style="font-size:12px;color:#64748b;"></span>
+        </div>
         <div class="grid-2">
           <div><label class="field-lbl">App ID</label><input type="text" id="btAppId" placeholder="cli_xxxxxxxx"></div>
           <div><label class="field-lbl">App Secret</label><input type="password" id="btAppSecret" placeholder="仅保存在本地浏览器"></div>
