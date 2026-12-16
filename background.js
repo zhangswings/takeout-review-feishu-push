@@ -1106,43 +1106,6 @@ function buildDetailCardsWithTable(rule, dateStr, matchedItems, { imgKey = '' } 
 
   const targetUrl = rule._generatedSheetUrl || rule.bitableUrl;
 
-  // 若已生成并上传 4 列明细长图，则直接发送「摘要 + 内嵌长图」单张卡片
-  if (imgKey) {
-    const elements = [
-      { tag: 'markdown', content: summaryMarkdown },
-      {
-        tag: 'img',
-        img_key: imgKey,
-        preview: true,
-        alt: { tag: 'plain_text', content: `${rule.name}｜${dateStr} 外卖差评明细图` },
-      },
-    ];
-    if (targetUrl) {
-      elements.push({
-        tag: 'button',
-        text: { tag: 'plain_text', content: '打开完整差评明细表' },
-        type: 'primary',
-        behaviors: [{ type: 'open_url', default_url: targetUrl }],
-      });
-    }
-    return [
-      {
-        msg_type: 'interactive',
-        card: {
-          schema: '2.0',
-          header: {
-            template: matchedItems.length > 0 ? 'red' : 'green',
-            title: {
-              tag: 'plain_text',
-              content: `📢 ${rule.name}｜${dateStr} 外卖差评汇总与明细（${matchedItems.length}条）`,
-            },
-          },
-          body: { elements },
-        },
-      },
-    ];
-  }
-
   const MAX_CARD_BYTES = 28000; // 飞书单卡 30KB 上限，留 ~2.7KB 安全余量（含签名字段）
   const MAX_ROWS_PER_CARD = 50;
   const encoder = new TextEncoder();
@@ -1151,6 +1114,14 @@ function buildDetailCardsWithTable(rule, dateStr, matchedItems, { imgKey = '' } 
     const elements = [];
     if (idx === 0) {
       elements.push({ tag: 'markdown', content: summaryMarkdown });
+      if (imgKey) {
+        elements.push({
+          tag: 'img',
+          img_key: imgKey,
+          preview: true,
+          alt: { tag: 'plain_text', content: `${rule.name}｜${dateStr} 外卖差评汇总长图` },
+        });
+      }
     } else {
       elements.push({
         tag: 'markdown',
